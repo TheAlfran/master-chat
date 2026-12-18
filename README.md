@@ -125,6 +125,8 @@ UPDATE "user" SET role = 'admin' WHERE email = 'you@example.com';
 3. In Vercel → Project → Settings → Environment Variables, add every variable from `.env`, with `BETTER_AUTH_URL` set to your Vercel URL.
 4. Deploy. Push notifications need HTTPS, which Vercel provides.
 
+`vercel.json` runs the server in Singapore (`sin1`), next to the Neon database (`aws-ap-southeast-1`). If you move the database to another region, change `regions` to match, or every query crosses the world.
+
 ### Troubleshooting
 
 | Problem | Fix |
