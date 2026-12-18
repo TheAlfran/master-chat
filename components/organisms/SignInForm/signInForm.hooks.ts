@@ -27,7 +27,7 @@ const signInFields: LabelInputField[] = [
 
 export function getSignInFormState(params: SignInFormParams) {
   return {
-    callbackURL: params.callbackURL || "/",
+    callbackURL: params.callbackURL || "/dashboard",
     error: params.error,
     fields: signInFields,
   };

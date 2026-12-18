@@ -1,6 +1,6 @@
 # Project architecture
 
-This document describes how **rnd-nextjs-template** is structured: runtime stack, dependencies, the Next.js App Router and `components` layout (frontend), and the domain-oriented layout under `lib` plus persistence (`database/`) used by server code.
+This document describes how **master-chat** is structured: runtime stack, dependencies, the Next.js App Router and `components` layout (frontend), and the domain-oriented layout under `lib` plus persistence (`database/`) used by server code.
 
 **Representative code samples** for each layer appear in [Full code samples by folder](#full-code-samples-by-folder).
 
@@ -29,12 +29,12 @@ This document describes how **rnd-nextjs-template** is structured: runtime stack
 - [Next.js frontend structure (`app/` + `components/`)](#nextjs-frontend-structure-app--components)
   - [`app/` — App Router](#app--app-router)
   - [`components/` — Atomic design](#components--atomic-design)
+  - [Reusable components rule](#reusable-components-rule)
   - [Actions vs UI hooks](#actions-vs-ui-hooks)
   - [Conventions](#conventions)
-- [PWA (Progressive Web App)](#pwa-progressive-web-app)
-- [Local storage (IndexedDB + Storage API)](#local-storage-indexeddb--storage-api)
+- [Group chat](#group-chat)
 - [Design system](#design-system)
-- [Local development — Docker MySQL](#local-development--docker-mysql)
+- [Local development — Neon Postgres](#local-development--neon-postgres)
 - [Workflows — per `table_name`](#workflows--per-table_name)
   - [End-to-end overview](#end-to-end-overview)
   - [1. Add a new table (server data)](#1-add-a-new-table-server-data)
@@ -57,11 +57,11 @@ This document describes how **rnd-nextjs-template** is structured: runtime stack
 | Language | **TypeScript 5** | Strict typing; path alias `@/` (see `tsconfig.json`) |
 | Styling | **Tailwind CSS 4** | PostCSS via `@tailwindcss/postcss` |
 | Auth | **Better Auth** (`^1.6.23`) | Server-side only via `auth.api.*` in use cases; Drizzle adapter |
-| Database access | **Drizzle ORM** (`0.45.2`) | Schema in `database/schema.ts`; MySQL dialect |
-| DB driver | **mysql2** (`3.22.5`) | Connection pool in `database/index.ts` |
+| Database access | **Drizzle ORM** (`0.45.2`) | Schema in `database/schema.ts`; PostgreSQL dialect |
+| DB driver | **pg** (`8.23.1`) → Neon Postgres | Connection pool in `database/index.ts` |
 | Env | **dotenv** (`^17.4.2`) | Loaded in `database/index.ts` for local credentials |
-| UI fonts | **Manrope** (display) + **Inter** (body) | Loaded in `app/layout.tsx`; tokens in `app/globals.css` |
-| UI theme | Light-only design tokens | Teal/ochre palette — see [DESIGN.MD](./DESIGN.MD) |
+| UI fonts | **Plus Jakarta Sans** 500–700 (headings, titles, avatars) + **DM Sans** (body, messages) | Loaded in `app/layout.tsx`; tokens in `app/globals.css` |
+| UI theme | Design tokens + user themes | Default light palette and per-part themes — see [Design system](#design-system) |
 | Linting | **ESLint 9** + **eslint-config-next** (`16.2.4`) | Aligned with Next.js major version |
 | Package manager | **Bun** | `bun.lock`; run scripts with `bun run <script>` |
 
@@ -78,7 +78,7 @@ This document describes how **rnd-nextjs-template** is structured: runtime stack
 | `react-dom` | `19.2.4` | DOM rendering |
 | `better-auth` | `^1.6.23` | Email/password auth; session cookies via `nextCookies()` plugin |
 | `drizzle-orm` | `^0.45.2` | Type-safe SQL / schema; used in use cases |
-| `mysql2` | `^3.22.5` | MySQL connection pool for Drizzle |
+| `pg` | `^8.23.1` | Postgres (Neon) connection pool for Drizzle |
 | `dotenv` | `^17.4.2` | Loads `DATABASE_URL` (and similar) for DB bootstrap |
 | `web-push` | `^3.6.7` | Web Push API for PWA notifications (optional) |
 
@@ -112,7 +112,7 @@ Run with `bun run <script>` (e.g. `bun run db:migrate`).
 ## Repository layout (high level)
 
 ```
-rnd-nextjs-template/
+master-chat/
 ├── app/                    # Next.js App Router: pages, layout, global styles
 ├── components/             # UI: atomic design (atoms → molecules → organisms)
 ├── lib/
@@ -124,8 +124,7 @@ rnd-nextjs-template/
 ├── database/               # Drizzle client + schema
 ├── public/
 │   ├── icon.svg            # PWA icon
-│   └── sw.js               # Service worker (push notifications)
-├── docker-compose.yml      # MySQL (drizzle-mysql) on host port 3307
+│   └── sw.js               # Service worker (new-message notifications)
 ├── auth.ts                 # Better Auth config (Drizzle adapter + nextCookies)
 ├── proxy.ts                # Route protection (session guard)
 ├── scripts/
@@ -170,8 +169,8 @@ flowchart TB
 
 | Call type | Entry point | Action | Service | Example |
 |-----------|-------------|--------|---------|---------|
-| **Read** (gated) | Page | AAA + service | use case | `getUsersAction()` in `app/users/page.tsx` |
-| **Write** | Form / UI hook | AAA + service | use case | `deleteUserAction` → `deleteUser()` |
+| **Read** (gated) | Page / UI hook | AAA + service | use case | `listGroupsAction()` in `app/dashboard/page.tsx` |
+| **Write** | Form / UI hook | AAA + service | use case | `sendMessageAction` → `sendMessage()` |
 
 Pages check `{ ok: false }` from read actions and redirect to sign-in. Mutations use `redirect()` with `?error=` query params.
 
@@ -234,7 +233,7 @@ export const USER_ROLE = {
   ADMIN: "admin",
   TECH: "tech",
   SALES: "sales",
-  DEV: "dev",
+  USER: "user",
   QA: "qa",
   PO: "po",
   PM: "pm",
@@ -263,9 +262,9 @@ flowchart LR
 | File | Exports |
 |------|---------|
 | `auth.actions.ts` | `signInAction`, `signUpAction`, `signOutAction` |
-| `users.actions.ts` | `getUsersAction`, `getDevUsersAction`, `deleteUserAction` |
-| `push.actions.ts` | `subscribeUser`, `unsubscribeUser`, `sendNotification` (PWA demo; no AAA) |
-| `storage.actions.ts` | `getStorageEstimateAction`, `requestPersistentStorageAction`, `saveLocalRecordAction`, etc. (browser-only; no AAA) |
+| `users.actions.ts` | `getUsersAction`, `getUsersWithUserRoleAction`, `deleteUserAction` |
+| `chat.actions.ts` | `listGroupsAction`, `createGroupAction`, `joinGroupAction`, `leaveGroupAction`, `listMessagesAction`, `sendMessageAction` |
+| `push.actions.ts` | `subscribePushAction`, `unsubscribePushAction` |
 
 ### `lib/domain/services/` — orchestration
 
@@ -277,15 +276,16 @@ flowchart LR
 | File | Used by | Exports |
 |------|---------|---------|
 | `auth.service.ts` | actions, proxy, auth UI | `getSession`, `getSessionFromHeaders`, `auth`, `signIn`, `signUp`, `signOut` |
-| `users.service.ts` | `users.actions.ts` | `getUsers`, `getDevUsers`, `deleteUser` |
-| `storage.service.ts` | `storagePanel.hooks.ts` | `getStorageEstimate`, `requestPersistentStorage`, `saveLocalRecord`, `listLocalRecords`, `deleteLocalRecord` |
+| `users.service.ts` | `users.actions.ts` | `getUsers`, `getUsersWithUserRole`, `deleteUser` |
+| `chat.service.ts` | `chat.actions.ts` | `getGroups`, `createGroup`, `joinGroup`, `leaveGroup`, `getMessages`, `sendMessage` |
+| `push.service.ts` | `push.actions.ts`, `chat.actions.ts` | `subscribe`, `unsubscribe`, `notifyGroup` |
 
 ### `lib/domain/usecases/` — one operation per file
 
 - DB access via `@/database` and `@/database/schema`.
 - Auth use cases call `auth.api.*` from `@/auth` (Better Auth).
-- **Storage use cases** run in the browser only (IndexedDB + `navigator.storage`) — no `"use cache"`.
-- Reads use `"use cache"`, `cacheLife`, `cacheTag`.
+- Folder = the table the query starts from (`chat_group/`, `chat_group_member/`, `chat_message/`, `push_subscription/`, `users/`).
+- Rarely-changing reads may use `"use cache"`, `cacheLife`, `cacheTag`. Chat reads are live (Neon Realtime, or polling) and are not cached.
 - Writes call `updateTag("<table>")` after mutations.
 
 ### `lib/entities/` — shared types
@@ -294,7 +294,8 @@ flowchart LR
 |------|----------|
 | `users.type.ts` | `UserSelect`, `UserInsert`, `USER_ROLE`, `USER_PERMISSION`, `ROLE_PERMISSIONS`, `hasPermission()`, `UserResult` |
 | `auth.type.ts` | `AuthUser`, `AuthSession`, `ActionSession`, `ActionLogEntry`, `AuthResult`, sign-in/up inputs |
-| `storage.type.ts` | `StorageResult`, `StorageEstimate`, `LocalRecord`, `formatBytes()`, IDB constants |
+| `chat.type.ts` | `ChatGroupSummary`, `ChatMessageView`, `ChatResult`, `CHAT_LIMITS` |
+| `push.type.ts` | `PushSubscriptionInput`, `PushPayload`, `PushResult` |
 
 Types are inferred from Drizzle exports where applicable. Permission checks live in entity files, not in actions.
 
@@ -312,19 +313,22 @@ Types are inferred from Drizzle exports where applicable. Permission checks live
 
 | Variable | Purpose |
 |----------|---------|
-| `DATABASE_URL` | MySQL connection string (Docker default: `mysql://root:123@127.0.0.1:3307/rnd_template`) |
+| `DATABASE_URL` | Neon pooled Postgres connection string (`sslmode=verify-full`) |
 | `BETTER_AUTH_SECRET` | Signing secret |
 | `BETTER_AUTH_URL` | Base URL (e.g. `http://localhost:3000`) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | PWA push — public VAPID key |
 | `VAPID_PRIVATE_KEY` | PWA push — private VAPID key |
 | `VAPID_SUBJECT` | PWA push — mailto contact (e.g. `mailto:admin@example.com`) |
+| `NEON_REALTIME_URL` | Neon Realtime endpoint for live messages (optional; polling without it) |
+| `NEON_REALTIME_SECRET` | Server-only secret that seals live queries |
 
 ### Route protection (`proxy.ts`)
 
 - Reads session via `getSessionFromHeaders()` from `auth.service`.
-- **Auth paths** (redirect to `/` when already signed in): `/sign-in`, `/sign-up`.
-- **Public paths** (no sign-in required): `/sign-in`, `/sign-up`, `/landing`.
-- Unauthenticated on protected routes → redirect to `/sign-in?callbackURL=...`.
+- **Auth paths** (redirect to `/dashboard` when already signed in): `/sign-in`, `/sign-up`.
+- **Public paths** (no sign-in required): `/sign-in`, `/sign-up`.
+- Unauthenticated **page loads** (GET/HEAD) on protected routes → redirect to `/sign-in?callbackURL=...`. Other methods are never redirected: Server Actions POST to the page URL, and a redirect makes the browser replay the POST on `/sign-in`, which fails ("failed to forward action response"). Actions check the session themselves and return `code: "UNAUTHENTICATED"`; `useChatApp` then sends the user to sign-in.
+- `next.config.ts` redirects `/` → `/dashboard` (and the old `/landing`, `/users` routes).
 
 ### Auth UI
 
@@ -332,9 +336,9 @@ Types are inferred from Drizzle exports where applicable. Permission checks live
 |-------|-----------|---------|
 | `/sign-in` | `SignInForm` | Server form → `signInAction` |
 | `/sign-up` | `SignUpForm` | Server form → `signUpAction` |
-| `/` | Home | `signOutAction` when session exists |
+| `/dashboard` | `ChatSidebar` footer | `signOutAction` form |
 
-No client-side auth SDK. Sign-in/up/out goes through `auth.actions.ts`. Protected domain actions use `auth()` from `auth.service.ts`, which loads session + DB role into `ActionSession`.
+No client-side auth SDK. Sign-in/up/out goes through `auth.actions.ts`; `callbackURL` is limited to same-site paths. Protected domain actions use `auth()` from `auth.service.ts`, which loads session + DB role into `ActionSession`.
 
 **Accounting:** `logAction()` in `lib/domain/usecases/auth/log_action.usecase.ts` logs every action outcome (currently `console.info`; swap for DB/observability later).
 
@@ -346,186 +350,219 @@ No client-side auth SDK. Sign-in/up/out goes through `auth.actions.ts`. Protecte
 
 | Path | Responsibility |
 |------|----------------|
-| `app/layout.tsx` | Root layout: Manrope + Inter fonts, `globals.css`, light-only theme |
-| `app/page.tsx` | Home; session; links to `/users` and `/landing`; `PwaPanel`; `signOutAction` |
+| `app/layout.tsx` | Root layout: Plus Jakarta Sans + DM Sans (`font-display` / `font-body`), `globals.css`, `ThemeScript` |
+| `app/dashboard/page.tsx` | Group chat — Suspense → session + `listGroupsAction()` → `ChatApp` |
+| `app/api/chat/live/route.ts` | POST `{ groupId, kind: messages \| typing }` → `liveQueryAction` → sealed live query (no-store); seals and renews Realtime subscriptions |
+| `app/api/chat/typing/route.ts` | POST `{ groupId, typing }` → `typingAction`; a route so frequent pings never queue behind a send |
 | `app/sign-in/page.tsx` | Suspense wrapper → `SignInForm` organism |
 | `app/sign-up/page.tsx` | Suspense wrapper → `SignUpForm` organism |
-| `app/users/page.tsx` | `getUsersAction()` → `UsersTable` |
-| `app/landing/page.tsx` | PWA install landing — `InstallLanding` (public); embeds `PwaPanel` + `StoragePanel` |
-| `app/globals.css` | Design tokens (surface, primary, secondary), futuristic utilities |
+| `app/manifest.ts` | PWA manifest (`start_url: /dashboard`) |
+| `app/globals.css` | Design tokens (surface, primary, secondary) + small utilities |
 
 **Pattern:** Server Components call **actions** for gated data. Interactive UI lives in client components under `components/`. Mutations go through **actions** (server) or **UI hooks** (client handlers that call actions). Auth forms and proxy use **services** for session checks.
 
 ### `components/` — Atomic design
 
-Brad Frost–style layers. **Every component folder co-locates a hooks file:**
+Brad Frost–style layers. Each component folder holds the component and, when it has logic or style helpers, a co-located `<camelCase>.hooks.ts`:
 
 ```
-components/atoms/Button/
-  Button.tsx
-  button.hooks.ts
-
-components/molecules/UserCard/
-  UserCard.tsx
-  userCard.hooks.ts
-
-components/organisms/UsersTable/
-  UsersTable.tsx
-  usersTable.hooks.ts
+components/molecules/MessageComposer/
+  MessageComposer.tsx
+  messageComposer.hooks.ts
 ```
 
-**Naming:** `<camelCaseComponentName>.hooks.ts` in the **same folder** as the component. No layer suffix in the filename — the folder path (`atoms/`, `molecules/`, `organisms/`) already indicates the layer.
+**Naming:** `<camelCaseComponentName>.hooks.ts` in the **same folder** as the component. Only real React hooks start with `use…`; plain style helpers are `get…Styles()` so they can be called anywhere, including async Server Components.
 
-| Layer | Path | Examples |
-|-------|------|----------|
-| **Atoms** | `components/atoms/<Name>/` | `Button/`, `Label/`, `Input/` |
-| **Molecules** | `components/molecules/<Name>/` | `UserCard/`, `LabelInput/`, `FuturisticBackdrop/`, `DesktopWindowFrame/` |
-| **Organisms** | `components/organisms/<Name>/` | `UsersTable/`, `SignInForm/`, `InstallLanding/`, `PwaPanel/`, `StoragePanel/` |
+| Layer | Component | Use it for |
+|-------|-----------|------------|
+| Atom | `Button` (`variant`: primary · secondary · ghost · ghost-danger (rose on hover: unsend) · danger-soft (always rose: Leave group) · danger (solid rose confirm) · success · link; `size`: xs · sm · md · icon · icon-sm · square (36px `rounded-xl`) · square-sm (32px `rounded-lg`) · square-xs (24px `rounded-md`) · send (32px `rounded-xl`); `block`). Pick a variant/size instead of overriding colours or radius with `className` (conflicting utilities don't reliably win) | Every clickable action. `link` + `xs` for small text actions ("Edited"). `getButtonStyles()` styles links as buttons |
+| Atom | `Input` / `getInputStyles()` | Every text field |
+| Atom | `Label` | Field labels |
+| Atom | `Avatar` (`name`, `size`: xs 28 · sm 32 · md 40 · lg 56, `shape`: circle for people · squircle for groups) | Initials in Plus Jakarta Sans, stable colour per name |
+| Atom | `Icon` (`name`) | All icons. Add new shapes to its `paths` map; no inline SVGs elsewhere |
+| Atom | `Logo` (`withText`) | Brand mark |
+| Atom | `TimeText` (`iso`, `format`: clock · relative) | Every displayed time. Renders in the viewer's locale/time zone after hydration; never call `lib/utils/format-time` in render |
+| Molecule | `LabelInput` | Label + input pair in forms |
+| Molecule | `Notice` (`tone`: error · info) | Inline errors and hints |
+| Molecule | `EmptyState` (`icon`, `title`, `description`, `action`) | Empty lists and placeholder screens |
+| Molecule | `GroupListItem` (`reserveActions`) | Group card: squircle avatar, name + muted bell, time top-right, last message, or "Kai reacted ❤️ to “…”" when someone reacted to your message after it (`showsReaction`). Active card is white with a hairline border |
+| Molecule | `GroupActionsMenu` (`group`, `onAction`) | ••• trigger at the card's top-right (`right-2 top-2`), menu at `right-2 top-9 w-48`; place it next to `GroupListItem reserveActions` in a `relative group/row` wrapper. From lg the time cross-fades into ••• on hover/focus/open; below lg ••• is always shown and the time moves left |
+| Molecule | `GroupSettingsDialog` (`groupName`, `kind`, `onConfirm`, `onCancel`) | Confirm modal for a `GroupActionsMenu` choice; for mute it also asks how long |
+| Atom | `ThemeScript` | Inline script in the root layout that applies the saved theme before first paint (runnable only in server HTML, so React doesn't warn) and re-applies it after dev remounts |
+| Molecule | `ThemePicker` (`onClose`) | Theme modal: ready-made themes plus a native color picker per part; previews live and saves per browser |
+| Molecule | `Modal` (`title`, `icon`, `onClose`, `footer`) | Base modal on the native `<dialog>`; render to open, unmount to close. Use it for every modal |
+| Molecule | `DropdownMenu` (`label`, `className` for position) + `DropdownItem` (`icon`, `label`, `danger`, `onClick`) (`components/molecules/Dropdown/Dropdown.tsx`) | Popup menu panel and its rows; used by `GroupActionsMenu` and `MessageActionsMenu` |
+| Molecule | `MessageActionsMenu` (`onEdit`, `onUnsend`, `align`) | ••• beside your own message with Edit and Unsend (rose); opens upward |
+| Hook | `useDropdown` (`components/molecules/Dropdown/dropdown.hooks.ts`) | Open/close state for popup menus: closes on pick, Escape, or focus leaving. Used by the reaction picker and `GroupActionsMenu` |
+| Molecule | `MessageBubble` (`onEdit`, `onUnsend`, `onShowHistory`, `editing`, `myReaction`, `onReact`) | One chat message: unsent placeholder, "Edited" link, reactions, actions on hover/focus (always shown on touch) |
+| Molecule | `ReactionPicker` (`mine`, `onPick`, `align`), `ReactionPills` (`reactions`, `mine`, `onToggle`) in `MessageReactions/` | Smiley button with the six reactions; counted pills under a message (yours highlighted, click to toggle) |
+| Molecule | `MessageComposer` (`mode`: send · edit, `initialValue`, `onCancel`, `onTyping`) | Auto-growing message box (Enter sends, Esc cancels an edit). Remount with a new `key` to reset |
+| Molecule | `TypingIndicator` (`users`) | "Maya is typing" with animated dots; keeps its height when empty |
+| Molecule | `MessageHistoryDialog` (`versions`, `error`, `onClose`) | `Modal` with every version of an edited message |
+| Molecule | `CreateGroupDialog` (`onCreate`, `onClose`) | "New group" modal (opened by + in the sidebar header) |
+| Molecule | `NotificationToggle` | Bell button for push notifications |
+| Organism | `AuthShell`, `SignInForm`, `SignUpForm` | Auth screens |
+| Organism | `ChatApp` | Three-column shell: sidebar 320px (static from lg, left drawer below) · chat `flex-1` · details 320px (static from xl, right drawer below). Headers align at `h-16` with hairline borders |
+| Organism | `ChatSidebar` (`onClose`) | "Chats" header with +, "Your groups" with an inline "Archived (N)" toggle, Discover, user footer (theme, notifications, sign out) |
+| Organism | `ChatThread` (`onOpenSidebar`) | Header (hamburger below lg, squircle avatar, "N members · Muted", details toggle), clustered message stream, composer |
+| Organism | `ChatInfoPanel` (`group`, `currentUserId`, `onJumpTo`, `onLeave`, `onClose`) | "Group details": centered squircle avatar, search in conversation (a result scrolls to its message and rings it), members, and a footer "Leave group" with inline Cancel / Leave confirmation |
+
+### Reusable components rule
+
+1. **Look before you build.** Check the table above (and `components/`) before writing UI. If a component already does the job, use it.
+2. **Extend, don't duplicate.** If an existing component is close but needs a change, add a prop or variant to it and keep existing call sites working. Do not copy it into a new component or restyle it inline.
+3. **Promote repeats.** If the same markup appears twice, extract it into an atom or molecule and replace both copies.
+4. **Keep this table current** when adding or changing a reusable component.
 
 ### Actions vs UI hooks
 
 | Concern | Location | Role |
 |---------|----------|------|
-| **Server mutations** | `lib/domain/actions/*.actions.ts` | `"use server"`; parse FormData; redirect |
-| **UI mutation handlers** | `<component>.hooks.ts` next to the component | `handleDelete`, `handleRefresh`; call server actions from client |
+| **Server mutations** | `lib/domain/actions/*.actions.ts` | `"use server"`; inline AAA |
+| **UI state + handlers** | `<component>.hooks.ts` next to the component | e.g. `useChatApp` subscribes/polls and calls chat actions |
 
 **Server forms** (auth): field configs in organism hooks → render `LabelInput` molecules → `action={signInAction}` on `<form>`.
 
-**Client components** (delete user): `UserCard.tsx` calls `handleDelete` from `userCard.hooks.ts`, which builds `FormData` and invokes `deleteUserAction`.
-
 ### Conventions
 
-- **Client boundaries:** Components that use React state/events or call UI mutation hooks use `"use client"` (e.g. `UsersTable`, `UserCard`).
+- **Client boundaries:** Only components with state, effects or event handlers use `"use client"`.
 - **Data from server:** Pages pass serializable props into organisms.
 - **Imports:** UI types from `@/lib/entities/...`. UI must **not** import `database/` or use cases directly.
-- **Forms:** Use `LabelInput` molecule + `Button` atom. Field definitions live in organism hooks (`signInForm.hooks.ts` exports `fields: LabelInputField[]`).
+- **Forms:** Use `LabelInput` + `Button`. Field definitions live in organism hooks (`signInForm.hooks.ts` exports `fields: LabelInputField[]`).
 
 ---
 
-## PWA (Progressive Web App)
+## Group chat
 
-Installable PWA following the [Next.js PWA guide](https://nextjs.org/docs/app/guides/progressive-web-apps). Primary install UX at **`/landing`** (public). Home page includes a compact push demo; full install + storage demos live on the landing page.
+### Data model (`database/schema.ts`)
 
-### Install landing layout (`InstallLanding`)
-
-Desktop-first public page (`max-w-[1360px]`):
-
-1. **Header** — Home link, install status `StatusOrb`
-2. **Hero** (`xl:grid-cols-[1.25fr_0.95fr]`) — Desktop copy, install CTA, stats row; right column shows `DesktopWindowFrame` preview
-3. **Steps** — Horizontal 3-step timeline on `lg+` (`lg:grid-cols-3`)
-4. **Demos** — `PwaPanel` + `StoragePanel` side by side on `xl+` (`xl:grid-cols-2`), each in a `futuristic-frame` card with `embedded` + shared hook `controls`
-
-### Files
-
-| Path | Role |
-|------|------|
-| `app/landing/page.tsx` | Install landing — `InstallLanding` organism |
-| `components/organisms/InstallLanding/` | Desktop hero, steps, embeds `PwaPanel` + `StoragePanel` |
-| `components/molecules/DesktopWindowFrame/` | Window chrome for standalone PWA preview |
-| `components/molecules/FuturisticBackdrop/` | Lines + dots background (teal palette) |
-| `app/manifest.ts` | Web app manifest (name, icons, `display: standalone`) |
-| `public/icon.svg` | App icon (replace with PNG 192/512 for production) |
-| `public/sw.js` | Service worker — handles push events and notification clicks |
-| `next.config.ts` | Security headers for all routes + `sw.js` (no-cache, CSP) |
-| `components/organisms/PwaPanel/` | Install hints + push subscribe UI (`pwaPanel.hooks.ts`) |
-| `lib/domain/actions/push.actions.ts` | `subscribeUser`, `unsubscribeUser`, `sendNotification` |
-
-### Push notifications
-
-1. Generate VAPID keys: `bunx web-push generate-vapid-keys`
-2. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` in `.env`
-3. Run dev with HTTPS: `bunx next dev --experimental-https`
-4. Open `/landing` or home → Subscribe → Send test
-
-`push.actions.ts` skips AAA (demo only; in-memory subscription). Production apps should persist subscriptions in the database.
-
-### Install criteria
-
-- Valid manifest (`app/manifest.ts`)
-- Served over HTTPS (production) or `--experimental-https` (local push testing)
-- iOS: Share → Add to Home Screen (see `InstallLanding` / `PwaPanel` hints)
-- `beforeinstallprompt` handled in `pwaPanel.hooks.ts` for Chrome/Edge install button
-
----
-
-## Local storage (IndexedDB + Storage API)
-
-Browser-side PWA storage demo on **`/landing`**, following the [Storage API](https://whatpwacando.today/storage) pattern.
+| Table | Purpose |
+|-------|---------|
+| `chat_group` | Group name and creator |
+| `chat_group_member` | Membership (`group_id` + `user_id` primary key), plus per-member `archived_at` and `muted_until` (year 9999 = until unmuted) |
+| `chat_message` | Messages, indexed by `(group_id, created_at)` and `(group_id, updated_at)`. `edited_at`, `deleted_at` (unsent: body emptied), `updated_at` (polling cursor), `reactions` (jsonb `{ userId: reaction }`, one per person) |
+| `chat_message_edit` | Previous versions of edited messages (`body`, `written_at`); deleted when the message is unsent |
+| `chat_typing` | One row per (group, user) refreshed while typing; rows older than 6 s count as stopped |
+| `push_subscription` | One row per browser that turned on notifications |
 
 ### Flow
 
 ```
-storagePanel.hooks.ts  →  storage.actions.ts  →  storage.service.ts  →  usecases/storage/  →  IndexedDB / navigator.storage
+ChatApp → useChatApp (chatApp.hooks.ts) → chat.actions.ts (AAA) → chat.service.ts → usecases/chat_* → Neon
 ```
 
-**Browser-only** — no `"use server"`. Import `storage.actions.ts` from client hooks only.
+| Action | What it does |
+|--------|--------------|
+| `listGroupsAction` | All groups with member count, your membership and the latest message |
+| `createGroupAction` | Creates a group and adds you as a member (one transaction) |
+| `joinGroupAction` / `leaveGroupAction` | Membership |
+| `archiveGroupAction(groupId, archived)` | Archive/unarchive for the caller only. A message newer than `archived_at` brings the chat back (computed in `listGroups`, no extra write) |
+| `muteGroupAction(groupId, option)` | `MUTE_OPTIONS` key or `"unmute"`; muted members get no push (`listUnmutedMemberIds`) |
+| `listMessagesAction(groupId, after?)` | Latest page (`CHAT_LIMITS.MESSAGE_PAGE` = 30), or only those created/edited/unsent since `after` (`updated_at`) |
+| `listOlderMessagesAction(groupId, beforeId)` | Infinite scroll: the 30 messages before `beforeId`, keyset on (`created_at`, `id`) so new messages don't shift pages; returns `{ messages, hasMore }`. The live query covers only the latest page; `applyLiveRows` keeps older pages above it (edits to those show after a reload) |
+| `sendMessageAction` | Saves a message, then pushes to other members via `after()` |
+| `editMessageAction(messageId, body)` | Author only, not unsent; old text saved to `chat_message_edit` |
+| `unsendMessageAction(messageId)` | Author only; empties the body and reactions, sets `deleted_at`, deletes its history |
+| `reactMessageAction(messageId, reaction)` | Any member; toggles their reaction (`REACTIONS` key: like 👍, heart ❤️, haha 😂, silly 😜, wow 😮, pray 🙏; other stored keys are ignored when read). Records `last_reacted_by`/`last_reacted_at` on the message and pushes "Kai reacted ❤️ to your message" to the author (unless they muted the group; removing a reaction sends nothing) in one atomic update; same again removes it |
+| `messageHistoryAction(messageId)` | Every version (oldest first) for members of the group |
+| `listMembersAction(groupId)` | Members of a group (members only), by name |
+| `searchMessagesAction(groupId, query)` | Case-insensitive text search (2–100 chars, newest 30, unsent excluded); the query text is not logged |
+| `typingAction(groupId, typing)` | Upsert/delete the caller's `chat_typing` row (sending a message also clears it) |
+| `liveQueryAction(groupId, kind)` | Seals the live `messages` or `typing` query for a member (null when Realtime isn't configured) |
 
-### Use cases (`lib/domain/usecases/storage/`)
+Permissions `chat:read` / `chat:write` (in `users.type.ts`) are granted to every role. Reading or sending requires membership; the service checks it.
 
-| File | Purpose |
-|------|---------|
-| `open_idb.usecase.ts` | Open `rnd_pwa` IndexedDB, run transactions |
-| `get_storage_estimate.usecase.ts` | `navigator.storage.estimate()` — quota + usage |
-| `check_persistent_storage.usecase.ts` | `navigator.storage.persisted()` |
-| `request_persistent_storage.usecase.ts` | `navigator.storage.persist()` |
-| `save_local_record.usecase.ts` | Save key/value to IndexedDB `records` store |
-| `list_local_records.usecase.ts` | List all records |
-| `delete_local_record.usecase.ts` | Delete by id |
+**Live updates (Neon Realtime):** the open group's messages arrive over a live query instead of polling.
 
-### UI
+1. `useChatApp` POSTs `{ groupId, kind }` to `app/api/chat/live` for both `messages` and `typing` → `liveQueryAction` (AAA) → `sealLive()` checks membership and seals `liveMessagesQuery` / `liveTypingQuery`.
+2. `LiveQuery` (in `components/organisms/ChatApp/`) subscribes with `useLiveQuery` inside `RealtimeRoot`; each messages result replaces the thread (newest 100 incl. edits/unsends, plus messages this tab just sent that haven't arrived yet).
 
-| Path | Role |
-|------|------|
-| `components/organisms/StoragePanel/` | Quota card, persistent storage, IndexedDB demo (`StoragePanelView` + `storagePanel.hooks.ts`) |
-| `lib/entities/storage.type.ts` | `StorageResult`, `LocalRecord`, `formatBytes()` |
+**Typing:** the composer calls `notifyTyping` on change → `postTyping` (`liveSeal.ts`) at most every 3 s while there is text, `typing: false` when emptied, on group switch and on `pagehide`. Live queries can't use `now()`, so `useTypingUsers` hides rows older than 6 s using Neon's clock (`skewMs`). Typing needs Realtime; in polling mode there is no indicator.
 
-**Layout:** Full-width header (title + `StatusOrb`) → quota metrics + progress bar + usage-detail chips → persistent storage and IndexedDB sections. When `embedded={true}` (inside landing’s half-column), bottom sections stack vertically; standalone mode uses `lg:grid-cols-2`.
+**Edit / unsend / history:** own messages show edit and unsend buttons. Editing switches the composer to edit mode (the draft is kept in a hidden composer). "Edited" opens `MessageHistoryDialog`.
+3. Sealed queries expire after ~60 s; `refreshQuery` renews them through the same route. Renewal is a Route Handler because Server Actions run one at a time.
+4. The query joins through `chat_group_member`, so leaving a group cuts off its messages immediately. Ids are bound parameters — never interpolate.
 
-`storage.actions.ts` skips AAA (PWA demo).
+**Fallback:** with no `NEON_REALTIME_URL`/`NEON_REALTIME_SECRET`, or a subscription that isn't live within 10 s or errors, the open group polls every 3 s (newest timestamp as cursor). The group list always polls every 15 s. Both pause while the tab is hidden.
+
+**Setup:** enable Realtime on the branch (Neon Console → Realtime, or the Neon MCP `enable_realtime`), add every browser origin to its allowed origins (`http://localhost:3000`, your Vercel domain), and copy the URL and secret into `.env`. Enabling turns on logical replication for the whole project, permanently. The secret is server-only: never give it a `NEXT_PUBLIC_` prefix.
+
+**Clock drift:** a sealed query is valid for 60 s from the clock that sealed it. `seal_live_query.usecase.ts` measures this server's drift against Postgres (every 10 min) and seals on Neon's clock; the route also returns Neon's time so the browser converts `expiresAt` to its own clock before scheduling renewals. A dev PC or visitor with a wrong clock therefore still gets live updates.
+
+### Rate limiting
+
+Protection against floods and spammers, outermost first:
+
+| Layer | Where | Limits |
+|-------|-------|--------|
+| Platform | Vercel DDoS mitigation and Firewall (dashboard) | Distributed attacks; nothing in this repo |
+| Flood shield (per IP, in memory) | `proxy.ts` → `checkFlood` in `flood-shield.service.ts` | 150 requests or 60 writes per 10 s, else 429 for 60 s; bodies over 64 KB get 413. Runs before the session lookup, so floods never reach the database. Per instance only |
+| Better Auth (per IP) | `auth.ts` → `rateLimit` (database storage) | Direct `/api/auth/*` calls: sign-in 5/min, sign-up 5/10 min, others 100/min |
+| App (per user, IP or email, in `rate_limit`) | `checkRateLimit(name, subject)` in `rate-limit.service.ts` → `usecases/rate_limit/hit_rate_limit.usecase.ts` | `RATE_LIMITS` in `lib/entities/rate-limit.type.ts` |
+| Cooldown (repeat offenders) | `checkRateLimit` + `pause_subject.usecase.ts`, `COOLDOWN` | Going over a write limit (`strike: true`) is one strike per window; 5 strikes in 15 min pause that user or IP on every rate-limited action for 15 min |
+| Duplicate messages | `sendMessage` → `has_recent_duplicate.usecase.ts` | The same text to the same group within 30 s is refused |
+
+The Better Auth and app layers are stored in the `rate_limit` table, so they hold across Vercel instances.
+
+App limits: sign-in 10/min per IP and 5 per 5 min per email; sign-up 5 per 10 min per IP; send 10 per 10 s; create group 10/hour; join/leave 20/min; list groups 30/min; list messages 60/min; older pages 30/min; live-query seals 60/min (messages + typing); edit 20/min; unsend 20/min; history 30/min; reactions 30/min; member list 30/min; search 30/min; archive/mute 30/min; typing pings 40/min; push (un)subscribe 10/min.
+
+- Every chat and push action calls `checkRateLimit` right after Authorization and returns its result (`code: "RATE_LIMITED"`, message "Too many requests. Try again in N s.") — new actions should do the same.
+- `signInAction`/`signUpAction` check limits themselves: server-side `auth.api.*` calls skip Better Auth's HTTP limiter.
+- The counter is one atomic upsert timed by Postgres' clock, so concurrent requests can't race past it and a skewed server clock doesn't matter. `/api/chat/live` answers 429 when limited.
+- The pause is read in the same query as the counter (`app:PAUSE:<subject>`), so it costs no extra round trip. Strikes are never counted per email, so nobody can get someone else's address paused.
+- Per-IP limits (and the flood shield) trust `x-real-ip` / `x-forwarded-for`, which Vercel sets. Behind another host, make sure a proxy overwrites them.
+
+### Push notifications
+
+1. Generate VAPID keys: `bunx web-push generate-vapid-keys`, set `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` in `.env`, restart the dev server.
+2. The bell in the sidebar (`NotificationToggle`) subscribes this browser → `subscribePushAction` stores it in `push_subscription`.
+3. `sendMessageAction` → `notifyGroup()` pushes to every other member's browsers; expired subscriptions (404/410) are deleted.
+4. `public/sw.js` shows the notification unless that conversation is already focused, and opens `/dashboard?group=<id>` on click.
+
+`localhost` counts as a secure origin, so push works in local dev without HTTPS.
 
 ---
 
 ## Design system
 
-UI follows **[DESIGN.MD](./DESIGN.MD)** — light-only, no dark mode.
+The UI is minimal: hairline dividers, clustered bubbles, a teal accent. The default theme is light; users can pick other themes (including dark ones) per browser.
 
 | Concern | Implementation |
 |---------|----------------|
-| Palette | Teal primary (`#0a5c66`), ochre secondary — CSS vars in `app/globals.css` |
-| Typography | Manrope (display) + Inter (body) |
-| Surfaces | Tonal layering — no 1px borders; use `surface-container-*` backgrounds |
-| Buttons | Gradient primary, `active:scale-[0.98]` |
-| Status | `StatusOrb` atom for install/persist states |
-| Landing | `FuturisticBackdrop` — SVG lines, dot grid; `DesktopWindowFrame` — window chrome preview |
+| Palette | Default theme: canvas `#FFFFFF`, sidebar/details `#F8F9FA`, incoming `#F2F4F7` on `#18181B`, outgoing `#18181B` on white, accent teal `#0F766E`, destructive rose `#E11D48` (`--destructive`) — CSS vars in `app/globals.css` |
+| Typography | Plus Jakarta Sans (headings, titles, avatars) + DM Sans (body); `TimeText` and counts use `tabular-nums`; labels in sentence case, never uppercase |
+| Borders | 1px hairlines (`border-hairline`, zinc-200/80 on the default theme, derived per themed part) between columns, under the `h-16` headers, above footers |
+| Radius | Group avatars and squircle buttons, cards, inputs, menus `rounded-xl`; people avatars, reaction chips, emoji picker, hover actions `rounded-full`; composer and modals `rounded-2xl`; bubbles `rounded-2xl` with the inner corner `rounded-*-md` by cluster position (`bubbleRadius` in `MessageBubble`) |
+| Surfaces | Tonal layering inside each themed part (`data-part="sidebar" \| "chat" \| "details"`); no 1px borders |
+| Buttons | Solid teal primary, `active:scale-[0.97]` |
+| Messages | Own: `.bubble-own` gradient, right. Others: `.bubble-other`, left, with avatar |
+| Themes | `ThemePicker` (palette button in the sidebar footer): presets in `lib/entities/theme.type.ts` or one color per part (accent, sidebar, chat, details, my/their bubbles). `lib/utils/theme.ts` derives readable text and shades (tested in `theme.test.ts`, run `bun test`) and writes CSS variables on `<html>`; saved in localStorage with those variables, and the `ThemeScript` atom (in `app/layout.tsx`) applies them before first paint. Each `[data-part]` re-maps the shared tokens (`--on-surface`, `--surface-container-*`, …) from its own background, so components inside need no theme code. New screens: put them inside a `data-part` and use the usual tokens |
 
 `html { color-scheme: light; }` locks light mode in the browser.
 
 ---
 
-## Local development — Docker MySQL
+## Local development — Neon Postgres
 
-`docker-compose.yml` runs MySQL as **drizzle-mysql** on **host port 3307** to avoid conflicting with a local MySQL on 3306.
+The database is **Neon** serverless Postgres; there is no Docker container. `database/index.ts` connects with a `pg` pool using `DATABASE_URL`.
 
 ```bash
-docker compose up -d
 bun run db:migrate
 bun run dev
 ```
 
-| Setting | Default |
-|---------|---------|
-| Container name | `drizzle-mysql` |
-| Host port | `3307` → container `3306` |
-| Database | `rnd_template` (created on first start) |
-| Root password | `123` (match in `.env` and compose) |
-| Volume | `drizzle_mysql_data` |
+| Setting | Value |
+|---------|-------|
+| Driver | `pg` (node-postgres) via `drizzle-orm/node-postgres` |
+| Connection string | Neon **pooled** URL (`-pooler` host, `sslmode=verify-full`) |
+| Branching | One Neon branch per environment |
 
 **Troubleshooting**
 
 | Symptom | Fix |
 |---------|-----|
-| `Unknown database 'rnd_template'` | Wrong port in `.env` — use `3307` for Docker |
-| `Failed to get session` after container restart | MySQL was down; wait for `ready for connections`, restart dev server |
+| `Failed to get session` | `DATABASE_URL` missing/wrong, or migrations not applied |
+| `relation "user" does not exist` | Run `bun run db:migrate` against that branch |
 | Schema out of date | `bun run db:generate` then `bun run db:migrate` |
 
 ---
@@ -603,19 +640,20 @@ flowchart LR
 | Entity | `lib/entities/users.type.ts` |
 | Use cases | `get_users.usecase.ts`, `get_users_by_role.usecase.ts`, `delete_user.usecase.ts` |
 | Service | `lib/domain/services/users.service.ts` |
-| Actions | `lib/domain/actions/users.actions.ts` → `getUsersAction`, `getDevUsersAction`, `deleteUserAction` |
-| Pages | `app/users/page.tsx`, `app/landing/page.tsx` |
-| UI | `UserCard`, `UsersTable`, `InstallLanding`, `PwaPanel`, `StoragePanel` |
+| Actions | `lib/domain/actions/users.actions.ts` → `getUsersAction`, `getUsersWithUserRoleAction`, `deleteUserAction` |
+| Pages | none (actions kept as the AAA reference) |
 
 ### 2. Add UI for a table
 
 | Layer | Path pattern | Example |
 |-------|--------------|---------|
 | **Atom** | `components/atoms/<Name>/` | `Button/`, `Input/`, `Label/` |
-| **Molecule** | `components/molecules/<Name>/` | `UserCard/`, `LabelInput/` |
-| **Organism** | `components/organisms/<Name>/` | `UsersTable/`, `SignInForm/` |
+| **Molecule** | `components/molecules/<Name>/` | `LabelInput/`, `MessageBubble/`, `Notice/` |
+| **Organism** | `components/organisms/<Name>/` | `ChatThread/`, `SignInForm/` |
 
-Each folder: `<Name>.tsx` + `<camelCaseName>.hooks.ts`.
+Follow the [reusable components rule](#reusable-components-rule): reuse or extend existing components before creating new ones.
+
+Each folder: `<Name>.tsx` + `<camelCaseName>.hooks.ts` when it has logic or style helpers.
 
 For **forms**: define `LabelInputField[]` in organism hooks; map to `<LabelInput />`; wire `action={...Action}` on `<form>`.
 
@@ -655,64 +693,33 @@ Route handlers should import **actions** (AAA) or **services** (internal/unauthe
 
 Representative current sources. Static assets in `public/` are omitted.
 
-### `app/users/page.tsx`
-
-```tsx
-import { redirect } from "next/navigation";
-import { getUsersAction } from "@/lib/domain/actions/users.actions";
-import { UsersTable } from "@/components/organisms/UsersTable/UsersTable";
-
-type UsersPageProps = {
-  searchParams: Promise<{ error?: string }>;
-};
-
-export default async function UsersPage({ searchParams }: UsersPageProps) {
-  const params = await searchParams;
-  const result = await getUsersAction();
-
-  if (!result.ok) {
-    redirect(`/sign-in?callbackURL=/users&error=${encodeURIComponent(result.error)}`);
-  }
-
-  return (
-    <main className="max-w-4xl mx-auto py-12 px-6">
-      <h1 className="text-3xl font-bold mb-8">Users</h1>
-      <UsersTable users={result.data} redirectTo="/users" error={params.error} />
-    </main>
-  );
-}
-```
-
 ### `components/atoms/Button/Button.tsx`
 
 ```tsx
-import React from "react";
-import { useButtonStyles } from "./button.hooks";
+import type { ButtonHTMLAttributes } from "react";
+import { getButtonStyles, type ButtonSize, type ButtonVariant } from "./button.hooks";
 
-interface Props {
-  children: React.ReactNode;
-  variant?: "primary" | "secondary" | "danger" | "success";
-  type?: "button" | "submit" | "reset";
-  className?: string;
-  onClick?: () => void;
-  disabled?: boolean;
-}
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Stretch to the parent's width. */
+  block?: boolean;
+};
 
-export const Button: React.FC<Props> = ({
-  children,
+export function Button({
   variant = "primary",
+  size = "md",
+  block = false,
   type = "button",
   className,
-  onClick,
-  disabled,
-}) => {
-  const styles = [useButtonStyles(variant), className].filter(Boolean).join(" ");
-  return (
-    <button type={type} className={styles} onClick={onClick} disabled={disabled}>
-      {children}
-    </button>
-  );
-};
+  ...props
+}: ButtonProps) {
+  const classes = [getButtonStyles(variant, size), block ? "w-full" : "", className]
+    .filter(Boolean)
+    .join(" ");
+
+  return <button type={type} className={classes} {...props} />;
+}
 ```
 
 ### `components/molecules/LabelInput/LabelInput.tsx`
@@ -720,7 +727,7 @@ export const Button: React.FC<Props> = ({
 ```tsx
 import { Label } from "@/components/atoms/Label/Label";
 import { Input } from "@/components/atoms/Input/Input";
-import { useLabelInputStyles, type LabelInputField } from "./labelInput.hooks";
+import { getLabelInputStyles, type LabelInputField } from "./labelInput.hooks";
 
 type LabelInputProps = LabelInputField;
 
@@ -733,7 +740,7 @@ export function LabelInput({
   required,
   minLength,
 }: LabelInputProps) {
-  const className = useLabelInputStyles();
+  const className = getLabelInputStyles();
 
   return (
     <label className={className} htmlFor={name}>
@@ -752,83 +759,58 @@ export function LabelInput({
 }
 ```
 
-### `components/molecules/UserCard/userCard.hooks.ts`
-
-```ts
-import { deleteUserAction } from "@/lib/domain/actions/users.actions";
-
-export const useUserCard = (redirectTo = "/users") => {
-  const handleDelete = async (id: string) => {
-    const formData = new FormData();
-    formData.set("id", id);
-    formData.set("redirectTo", redirectTo);
-    await deleteUserAction(formData);
-  };
-
-  return { handleDelete };
-};
-```
-
-### `components/molecules/UserCard/UserCard.tsx`
-
-```tsx
-"use client";
-
-import { Button } from "@/components/atoms/Button/Button";
-import { useUserCard } from "./userCard.hooks";
-import type { UserSelect } from "@/lib/entities/users.type";
-
-interface UserCardProps {
-  user: UserSelect;
-  redirectTo?: string;
-}
-
-export const UserCard = ({ user, redirectTo = "/users" }: UserCardProps) => {
-  const { handleDelete } = useUserCard(redirectTo);
-
-  return (
-    <div className="flex items-center justify-between rounded-2xl bg-surface-container-lowest p-4 shadow-bloom">
-      <div>
-        <h2 className="text-lg font-semibold">{user.name}</h2>
-        <p className="text-sm text-gray-500">{user.email}</p>
-      </div>
-      <Button onClick={() => handleDelete(user.id)} variant="danger">
-        Delete
-      </Button>
-    </div>
-  );
-};
-```
-
 ### `components/organisms/SignInForm/sign-in-form.tsx`
 
 ```tsx
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Button } from "@/components/atoms/Button/Button";
+import { LabelInput } from "@/components/molecules/LabelInput/LabelInput";
+import { Notice } from "@/components/molecules/Notice/Notice";
+import { AuthShell } from "@/components/organisms/AuthShell/AuthShell";
 import { signInAction } from "@/lib/domain/actions/auth.actions";
 import { getSession } from "@/lib/domain/services/auth.service";
-import { AuthShell } from "@/components/organisms/AuthShell/AuthShell";
-import { LabelInput } from "@/components/molecules/LabelInput/LabelInput";
-import { Button } from "@/components/atoms/Button/Button";
-import { useAuthFormSubmitStyles } from "@/components/atoms/Button/button.hooks";
 import { getSignInFormState } from "./signInForm.hooks";
 
-export async function SignInForm({ searchParams }: { searchParams: Promise<{ error?: string; callbackURL?: string }> }) {
+type SignInFormProps = {
+  searchParams: Promise<{ error?: string; callbackURL?: string }>;
+};
+
+export async function SignInForm({ searchParams }: SignInFormProps) {
   const session = await getSession();
   const params = await searchParams;
-  if (session) redirect(params.callbackURL || "/");
+
+  if (session) {
+    redirect(params.callbackURL || "/dashboard");
+  }
 
   const { callbackURL, error, fields } = getSignInFormState(params);
-  const submitClassName = useAuthFormSubmitStyles();
 
   return (
-    <AuthShell title="Sign in" description="Use your email and password to continue.">
-      {error ? <p className="mb-6 ...">{error}</p> : null}
-      <form action={signInAction} className="space-y-5">
+    <AuthShell
+      title="Welcome back"
+      description="Sign in to continue to your groups."
+      footer={
+        <>
+          New here?{" "}
+          <Link href="/sign-up" className="font-medium text-primary hover:underline">
+            Create an account
+          </Link>
+        </>
+      }
+    >
+      {error ? <Notice className="mb-5">{error}</Notice> : null}
+
+      <form action={signInAction} className="space-y-4">
         <input type="hidden" name="callbackURL" value={callbackURL} />
+
         {fields.map((field) => (
           <LabelInput key={field.name} {...field} />
         ))}
-        <Button type="submit" className={submitClassName}>Sign in</Button>
+
+        <Button type="submit" block className="mt-2">
+          Sign in
+        </Button>
       </form>
     </AuthShell>
   );
@@ -887,8 +869,8 @@ export async function getUsers(): Promise<UserSelect[]> {
   return getUsersUseCase();
 }
 
-export async function getDevUsers(): Promise<UserSelect[]> {
-  return getUsersByRole(USER_ROLE.DEV);
+export async function getUsersWithUserRole(): Promise<UserSelect[]> {
+  return getUsersByRole(USER_ROLE.USER);
 }
 
 export async function deleteUser(input: DeleteUserInput): Promise<UserResult> {
@@ -929,7 +911,7 @@ export const USER_ROLE = {
   ADMIN: "admin",
   TECH: "tech",
   SALES: "sales",
-  DEV: "dev",
+  USER: "user",
   QA: "qa",
   PO: "po",
   PM: "pm",
@@ -967,13 +949,12 @@ export type DeleteUserInput = { id: string };
 
 ```ts
 import "dotenv/config";
-import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 
-const pool = mysql.createPool({
-  uri: process.env.DATABASE_URL,
-  connectionLimit: 10,
-  enableKeepAlive: true,
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 10,
 });
 
 export const database = drizzle(pool);
@@ -982,15 +963,15 @@ export const database = drizzle(pool);
 ### `database/schema.ts` (Better Auth tables — excerpt)
 
 ```ts
-export const user = mysqlTable("user", {
+export const user = pgTable("user", {
   id: varchar("id", { length: 36 }).primaryKey(),
   name: varchar("name", { length: 255 }).notNull(),
   email: varchar("email", { length: 255 }).notNull().unique(),
   emailVerified: boolean("email_verified").default(false).notNull(),
   image: text("image"),
-  role: varchar("role", { length: 50 }).notNull().default("dev"),
-  createdAt: timestamp("created_at", { fsp: 3 }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { fsp: 3 }).defaultNow().$onUpdate(() => new Date()).notNull(),
+  role: varchar("role", { length: 50 }).notNull().default("user"),
+  createdAt: timestamp("created_at", { precision: 3, withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { precision: 3, withTimezone: true }).defaultNow().$onUpdate(() => new Date()).notNull(),
 });
 
 // session, account, verification — see database/schema.ts
@@ -1003,7 +984,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromHeaders } from "@/lib/domain/services/auth.service";
 
 const authPaths = ["/sign-in", "/sign-up"];
-const publicPaths = ["/sign-in", "/sign-up", "/landing"];
+const publicPaths = ["/sign-in", "/sign-up"];
 
 function matchesPath(pathname: string, paths: string[]) {
   return paths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
@@ -1044,7 +1025,7 @@ export async function proxy(request: NextRequest) {
   "dependencies": {
     "better-auth": "^1.6.23",
     "drizzle-orm": "^0.45.2",
-    "mysql2": "^3.22.5",
+    "pg": "^8.23.1",
     "next": "16.2.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
@@ -1067,9 +1048,9 @@ Run scripts with `bun run <script>` (e.g. `bun run dev`, `bun run db:migrate`).
 - **Caching:** Use cases use `"use cache"`, `cacheLife("hours")`, `cacheTag("users")`. Mutations call `updateTag("users")`.
 - **No client auth SDK:** Forms and hooks invoke server actions; use cases call `auth.api.*`.
 - **Suspense:** Auth pages wrap async organisms in `<Suspense>` for `searchParams` / session reads.
-- **PWA:** Manifest at `app/manifest.ts`. Service worker at `/sw.js`. Desktop install landing at `/landing` with push + IndexedDB demos.
-- **Design:** Light-only tokens in `globals.css`. See [DESIGN.MD](./DESIGN.MD). Landing uses wide desktop layout + `DesktopWindowFrame`.
-- **Docker:** MySQL via `docker compose up -d` on port **3307** — keep `DATABASE_URL` in sync.
+- **PWA:** Manifest at `app/manifest.ts` (`start_url: /dashboard`). Service worker at `/sw.js` shows new-message notifications.
+- **Design:** Tokens in `globals.css`, themes in `lib/entities/theme.type.ts`. See [Design system](#design-system). Reuse components per the [reusable components rule](#reusable-components-rule).
+- **Database:** Neon Postgres — `DATABASE_URL` is the branch's pooled connection string.
 
 ---
 

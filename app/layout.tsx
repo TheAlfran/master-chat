@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
-import { Inter, Manrope } from "next/font/google";
+import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
+import { ThemeScript } from "@/components/atoms/ThemeScript/ThemeScript";
 import "./globals.css";
 
-const manrope = Manrope({
-  variable: "--font-manrope",
+/** Headings, brand and section titles, avatars. */
+const display = Plus_Jakarta_Sans({
+  variable: "--font-display-face",
+  weight: ["500", "600", "700"],
   subsets: ["latin"],
 });
 
-const inter = Inter({
-  variable: "--font-inter",
+/** Messages and UI body copy (variable font, 400–700). */
+const body = DM_Sans({
+  variable: "--font-body-face",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "RND Next.js Template",
-  description: "Livro Systems RND Next.js template with Atomic Design, Drizzle ORM, and Better Auth",
+  title: "Master Chat",
+  description: "Minimal group chat",
   appleWebApp: {
     capable: true,
-    title: "RND",
+    title: "Master Chat",
   },
   icons: {
     icon: "/icon.svg",
@@ -31,8 +35,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${manrope.variable} ${inter.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-(family-name:--font-inter)">{children}</body>
+    // suppressHydrationWarning: the theme script sets inline styles on <html> before React hydrates.
+    <html lang="en" className={`${display.variable} ${body.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
+      <body className="min-h-full flex flex-col font-body">{children}</body>
     </html>
   );
 }

@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  partialPrefetching: true,
+  async redirects() {
+    return [
+      { source: "/", destination: "/dashboard", permanent: false },
+      // Old routes from the template.
+      { source: "/landing", destination: "/dashboard", permanent: true },
+      { source: "/users", destination: "/dashboard", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

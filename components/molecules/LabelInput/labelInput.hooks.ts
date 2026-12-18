@@ -10,6 +10,6 @@ export type LabelInputField = {
   minLength?: number;
 };
 
-export function useLabelInputStyles() {
+export function getLabelInputStyles() {
   return "block space-y-2";
 }

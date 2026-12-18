@@ -23,7 +23,7 @@
 
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/domain/services/auth.service";
-import { deleteUser, getDevUsers, getUsers } from "@/lib/domain/services/users.service";
+import { deleteUser, getUsersWithUserRole, getUsers } from "@/lib/domain/services/users.service";
 import { logAction } from "@/lib/domain/usecases/auth/log_action.usecase";
 import {
   hasPermission,
@@ -88,9 +88,9 @@ export async function getUsersAction(): Promise<UserResult<UserSelect[]>> {
   }
 }
 
-/** Same AAA template — list dev role users only. */
-export async function getDevUsersAction(): Promise<UserResult<UserSelect[]>> {
-  const action = "users:list-dev";
+/** Same AAA template — list "user" role users only. */
+export async function getUsersWithUserRoleAction(): Promise<UserResult<UserSelect[]>> {
+  const action = "users:list-user-role";
   const permission = USER_PERMISSION.USERS_READ;
 
   try {
@@ -116,7 +116,7 @@ export async function getDevUsersAction(): Promise<UserResult<UserSelect[]>> {
       return { ok: false, error: "You are not authorized for this action." };
     }
 
-    const devs = await getDevUsers();
+    const users = await getUsersWithUserRole();
 
     await logAction({
       userId: userSession.user.id,
@@ -125,7 +125,7 @@ export async function getDevUsersAction(): Promise<UserResult<UserSelect[]>> {
       role: userSession.user.role,
     });
 
-    return { ok: true, data: devs };
+    return { ok: true, data: users };
   } catch (error) {
     const message = getErrorMessage(error);
     await logAction({ userId: "unknown", action, success: false, error: message });
@@ -138,7 +138,7 @@ export async function deleteUserAction(formData: FormData) {
   const action = "users:delete";
   const permission = USER_PERMISSION.USERS_DELETE;
   const id = readField(formData, "id");
-  const redirectTo = readField(formData, "redirectTo") || "/users";
+  const redirectTo = readField(formData, "redirectTo") || "/dashboard";
 
   if (!id) {
     redirect(`${redirectTo}?error=${encodeURIComponent("User id is required")}`);

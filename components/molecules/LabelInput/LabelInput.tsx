@@ -1,6 +1,6 @@
 import { Label } from "@/components/atoms/Label/Label";
 import { Input } from "@/components/atoms/Input/Input";
-import { useLabelInputStyles, type LabelInputField } from "./labelInput.hooks";
+import { getLabelInputStyles, type LabelInputField } from "./labelInput.hooks";
 
 type LabelInputProps = LabelInputField;
 
@@ -13,7 +13,7 @@ export function LabelInput({
   required,
   minLength,
 }: LabelInputProps) {
-  const className = useLabelInputStyles();
+  const className = getLabelInputStyles();
 
   return (
     <label className={className} htmlFor={name}>

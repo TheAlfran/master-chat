@@ -1,27 +1,24 @@
-import React from "react";
-import { useButtonStyles } from "./button.hooks";
+import type { ButtonHTMLAttributes } from "react";
+import { getButtonStyles, type ButtonSize, type ButtonVariant } from "./button.hooks";
 
-interface Props {
-  children: React.ReactNode;
-  variant?: "primary" | "secondary" | "danger" | "success";
-  type?: "button" | "submit" | "reset";
-  className?: string;
-  onClick?: () => void;
-  disabled?: boolean;
-}
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Stretch to the parent's width. */
+  block?: boolean;
+};
 
-export const Button: React.FC<Props> = ({
-  children,
+export function Button({
   variant = "primary",
+  size = "md",
+  block = false,
   type = "button",
   className,
-  onClick,
-  disabled,
-}) => {
-  const styles = [useButtonStyles(variant), className].filter(Boolean).join(" ");
-  return (
-    <button type={type} className={styles} onClick={onClick} disabled={disabled}>
-      {children}
-    </button>
-  );
-};
+  ...props
+}: ButtonProps) {
+  const classes = [getButtonStyles(variant, size), block ? "w-full" : "", className]
+    .filter(Boolean)
+    .join(" ");
+
+  return <button type={type} className={classes} {...props} />;
+}

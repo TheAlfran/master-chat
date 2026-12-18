@@ -11,8 +11,20 @@ export const auth = betterAuth({
         enabled: true,
     },
     database: drizzleAdapter(database, {
-        provider: "mysql",
+        provider: "pg",
         schema,
     }),
+    // Per-IP limits on the auth API, stored in the `rate_limit` table so they hold across
+    // serverless instances (memory storage would reset per Vercel function instance).
+    rateLimit: {
+        enabled: true,
+        storage: "database",
+        window: 60,
+        max: 100,
+        customRules: {
+            "/sign-in/email": { window: 60, max: 5 },
+            "/sign-up/email": { window: 10 * 60, max: 5 },
+        },
+    },
     plugins: [nextCookies()],
 });

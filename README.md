@@ -1,6 +1,6 @@
 # Master Chat
 
-A minimal, modern group chat with live messages, typing indicators, editing, unsending, edit history and push notifications.
+A minimal, modern group chat with live messages, typing indicators, reactions, editing, unsending, edit history, themes and push notifications.
 
 **Stack:** Next.js 16, React 19, Neon Postgres, Neon Realtime, Drizzle ORM, Better Auth, Tailwind CSS 4, Web Push (PWA). Bun manages the packages.
 
@@ -13,7 +13,7 @@ The README has four parts:
 | [3. Implementation](#3-implementation) | How live chat, typing, edit/unsend, rate limits, push and the code structure work |
 | [4. AI prompts](#4-ai-prompts) | Prompts to paste into an AI coding agent to install the app or build it from scratch |
 
-Deeper reference: [ARCHITECTURE.md](./ARCHITECTURE.md) (structure, flows, component catalogue) · [DESIGN.MD](./DESIGN.MD) (UI tokens and patterns).
+Deeper reference: [ARCHITECTURE.md](./ARCHITECTURE.md) (structure, flows, component catalogue, design system).
 
 ---
 
@@ -24,13 +24,21 @@ Deeper reference: [ARCHITECTURE.md](./ARCHITECTURE.md) (structure, flows, compon
 | Feature | What the user sees |
 |---------|--------------------|
 | Accounts | Register and sign in with email and password (`/sign-up`, `/sign-in`) |
-| Groups | Create a group, browse other groups under "Discover", join and leave |
+| Groups | Create a group with the + button next to "Chats", browse other groups under "Discover", join and leave |
 | Live chat | Messages appear instantly for everyone in the group |
 | Typing indicator | "Maya is typing" with animated dots above the message box |
 | Edit | Edit your own messages; others see the change live with an "Edited" label |
 | Edit history | Click "Edited" to see every version of a message |
+| Reactions | React with 👍 ❤️ 😂 😜 😮 🙏 (one per person); click a reaction again to remove it. The author gets a notification, and their chat list shows "Kai reacted ❤️ to …" |
+| Design | Clean, minimal three-column layout: chats (320px), conversation, group details (320px). Plus Jakarta Sans headings, DM Sans text, white chat canvas, dark bubbles for your messages, light grey for others, teal accent. Messages from the same person group into clusters |
+| Responsive | Below 1280px the details open as a slide-over; below 1024px the chat list opens from the ☰ button; on phones bubbles use up to 85% of the width |
+| Themes | Palette button at the bottom of the sidebar: pick a ready-made theme (Default, Midnight, Rose, Forest, Sunset, Lavender, Graphite) or choose your own color for each part (accent, sidebar, chat, details, your messages, their messages). Text color adjusts automatically; saved in this browser |
+| Infinite scroll | A chat opens with its latest 30 messages; scrolling up loads 30 older ones at a time without jumping, until "This is the start of …" |
+| Group details | Column on the right (ⓘ button): group avatar, search in the conversation (a result scrolls to the message and highlights it), members, and "Leave group" with an inline Cancel / Leave confirmation |
+| Mute | From the ••• menu on a chat card (it replaces the time on hover; always shown on phones): no notifications for 5, 10 or 30 minutes, 1 hour, or until you turn them back on (asks to confirm); muted chats show a crossed-out bell |
+| Archive | From the same ••• menu (asks to confirm): hides the chat behind the "Archived (N)" toggle; a new message brings it back, like Messenger |
 | Unsend | Remove your message for everyone ("You unsent a message") |
-| Push notifications | Turn on the bell to be notified of new messages, even when the tab is closed |
+| Push notifications | Turn on the bell to be notified of new messages and of reactions to your messages, even when the tab is closed (muted chats stay silent) |
 | Installable | Works as a PWA on desktop and phone |
 | Spam and flood protection | Per-IP flood shield, rate limits on every action, a cooldown for repeat offenders, and no duplicate-message spam |
 
@@ -165,7 +173,7 @@ useLiveQuery(sealed) ═══════════ WebSocket (neon.realtime.
                    ◄══════════ a new result each time the rows change ══════
 ```
 
-1. When a group opens, `chatApp.hooks.ts` asks `/api/chat/live` for two sealed queries: `messages` (the newest 100, including edits and unsends) and `typing`.
+1. When a group opens, `chatApp.hooks.ts` asks `/api/chat/live` for two sealed queries: `messages` (the newest 30, including edits, unsends and reactions) and `typing`. Older messages load on scroll through `listOlderMessagesAction` (keyset paging on `created_at`) and stay loaded when the live result changes.
 2. The server checks membership and seals the SQL (`live_messages.usecase.ts`, `live_typing.usecase.ts`). The SQL joins `chat_group_member` with the user ID as a bound parameter, so users can only subscribe to groups they belong to.
 3. `LiveQuery.tsx` subscribes with `useLiveQuery`. Whenever a row changes, Neon pushes the new result and the thread re-renders.
 4. Seals last 60 s. `useLiveQuery` renews them through the same route.
@@ -181,15 +189,16 @@ Live queries must be deterministic (no `now()`), and every table they read needs
 - The server upserts one row per (group, user) in `chat_typing`, and the `typing` live query pushes it to the other members.
 - Live queries can't use `now()`, so the browser (`useTypingUsers`) hides rows older than 6 s, judged on Neon's clock.
 
-### Edit, unsend and history
+### Edit, unsend, history and reactions
 
 | Action | What happens in the database |
 |--------|------------------------------|
 | Edit (`editMessageAction`) | Author only, and not on unsent messages. In one transaction the old text is saved to `chat_message_edit`, then the message gets its new body, `edited_at` and `updated_at` |
 | Unsend (`unsendMessageAction`) | Author only. The body is emptied, `deleted_at` and `updated_at` are set, and the message's edit history is deleted |
 | History (`messageHistoryAction`) | Any member. Returns every version, oldest first, ending with the current text |
+| React (`reactMessageAction`) | Any member. One atomic update toggles the user's entry in the message's `reactions` JSON column (`{ userId: reaction }`); the same reaction again removes it. Adding one also sets `last_reacted_by` / `last_reacted_at`, which drive the chat-list preview and the author's notification. Unsending clears them |
 
-Every change bumps `updated_at`, so both the live query and polling pick it up.
+Every change bumps `updated_at`, so both the live query and polling pick it up. Reactions live on the message row on purpose: no extra table or live query.
 
 ### Protection against floods and spammers
 
@@ -209,6 +218,10 @@ Requests pass these layers, outermost first:
 | Send message | 10 per 10 s |
 | Edit / unsend | 20/min each |
 | History | 30/min |
+| Reactions | 30/min |
+| Member list, search | 30/min each |
+| Older messages (scroll up) | 30/min |
+| Archive / mute | 30/min |
 | Typing pings | 40/min |
 | Live-query seals | 60/min |
 | Create group | 10/hour |
@@ -217,15 +230,15 @@ The full list is in `lib/entities/rate-limit.type.ts`.
 
 ### Push notifications
 
-The bell in the sidebar registers `public/sw.js` and saves a `push_subscription`. After a message is saved, `sendMessageAction` uses Next's `after()` to push it to the other members who subscribed, so sending isn't slowed down.
+The bell in the sidebar registers `public/sw.js` and saves a `push_subscription`. After a message is saved, `sendMessageAction` uses Next's `after()` to push it to the other members who subscribed, so sending isn't slowed down. Reactions work the same way: `reactMessageAction` pushes "Kai reacted ❤️ to your message" to the author only (`notifyMember`), with one notification per message so a changed reaction replaces the old one. Members who muted the group get nothing.
 
 ### Database tables
 
 | Table | Holds |
 |-------|-------|
 | `user`, `session`, `account`, `verification` | Better Auth |
-| `chat_group`, `chat_group_member` | Groups and who is in them |
-| `chat_message` | Messages, with `edited_at`, `deleted_at` (unsent) and `updated_at` (the change cursor) |
+| `chat_group`, `chat_group_member` | Groups and who is in them, plus each member's archive and mute settings |
+| `chat_message` | Messages, with `edited_at`, `deleted_at` (unsent), `reactions`, `last_reacted_by` / `last_reacted_at` (latest reaction) and `updated_at` (the change cursor) |
 | `chat_message_edit` | Earlier versions of edited messages |
 | `chat_typing` | Who is typing: one row per group and user |
 | `push_subscription` | One row per browser with notifications on |
@@ -236,6 +249,9 @@ The bell in the sidebar registers `public/sw.js` and saves a `push_subscription`
 | I need… | Where it is |
 |---------|-------------|
 | Chat page | `app/dashboard/page.tsx` → `components/organisms/ChatApp` |
+| Details column (members, search) | `components/organisms/ChatInfoPanel` |
+| Sidebar, chat cards, ••• menu | `components/organisms/ChatSidebar`, `components/molecules/GroupListItem`, `GroupActionsMenu` |
+| Colors, fonts, themes | `app/globals.css`, `app/layout.tsx`, `lib/entities/theme.type.ts`, `components/molecules/ThemePicker` |
 | Chat state, live updates, typing, fallback | `components/organisms/ChatApp/chatApp.hooks.ts`, `LiveQuery.tsx`, `liveSeal.ts` |
 | Live seal and typing routes | `app/api/chat/live/route.ts`, `app/api/chat/typing/route.ts` |
 | Server actions | `lib/domain/actions/chat.actions.ts`, `push.actions.ts`, `auth.actions.ts` |
@@ -313,6 +329,8 @@ Features:
   it opens a dialog listing every version.
 - Unsend own messages: a soft delete (empty the body, set deleted_at, delete its history),
   shown as "You unsent a message" / "{name} unsent a message".
+- Reactions (👍 ❤️ 😂 😜 😮 🙏, one per person) stored on the message row; the author gets a
+  push notification and their chat list shows "Kai reacted ❤️ to …".
 - Push notifications for new messages to the other members who turned on the bell, sent
   with after().
 - Rate limits stored in a rate_limit table (an atomic upsert timed by Postgres): sign-in per IP
@@ -332,8 +350,11 @@ Architecture: page or hook → server action → service → use case → databa
 - Follow the React-compiler lint rules: no synchronous setState in effects, and no ref reads
   or Date.now() during render.
 
-Design: minimal and modern, a soft light palette, rounded surfaces, gradient bubbles for your
-own messages, and a responsive layout where the sidebar and the thread take turns on mobile.
+Design: minimal and modern three-column layout (chats 320px, conversation, details 320px) with
+1px hairline dividers and 64px headers. Plus Jakarta Sans for headings, DM Sans for text. White
+chat canvas, #F8F9FA side columns, #18181B bubbles for your messages, #F2F4F7 for others,
+teal #0F766E accent, rose #E11D48 for destructive actions. Below 1280px the details become a
+slide-over; below 1024px the chat list becomes a drawer opened from a ☰ button.
 
 Finish with drizzle migrations, an example.env with blank placeholders (never commit .env),
 a README, `bunx tsc --noEmit`, `bun run lint`, `bun run build`, and a browser test with two

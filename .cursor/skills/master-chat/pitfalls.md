@@ -9,8 +9,7 @@
 | Pages call services for gated data | Pages call **actions**; actions call services |
 | Adding a "controller" layer | Actions + services only |
 | UI imports `database/` or use cases | UI imports `@/lib/entities/*` types only |
-| AAA on `signInAction`, `push.actions`, `storage.actions` | These intentionally skip AAA |
-| `storage.actions.ts` in Server Components | Browser-only — call from client hooks |
+| AAA on `signInAction` | Auth actions intentionally skip AAA (no session yet) |
 | Use case in wrong folder | Folder = table you `from()` in the query |
 
 ## Next.js 16
@@ -27,7 +26,7 @@
 |---------|------------------|
 | Public page works locally but redirects to sign-in | Add path to `publicPaths` in `proxy.ts` |
 | `proxy.ts` checks roles/permissions | Proxy = session cookie only; AAA in actions |
-| Forgetting `/landing` in public paths | `publicPaths` includes `/sign-in`, `/sign-up`, `/landing` |
+| Linking to `/` after sign-in | Default destination is `/dashboard` |
 
 ## UI & design
 
@@ -38,23 +37,24 @@
 | Wrong hook filename | `<name>.hooks.ts` co-located, no `.ui.hooks.ts` |
 | Inputs invisible on nested cards | Use `bg-surface-container-lowest` on inputs inside low surfaces |
 
-## PWA & landing
+## Components
 
 | Mistake | Correct approach |
 |---------|------------------|
-| Install UX on auth-only routes | Primary UX at `/landing` |
-| `StoragePanel` 2-col grid when `embedded` | Stack sections; parent is already half-width |
-| Status orb wraps below title | Header row: `flex justify-between`, orb `shrink-0` |
-| Quota + header trapped in left grid column | Quota in full-width card above action sections |
-| Long Storage API keys in UI | Map to readable labels (`serviceWorkerRegistrations` → "Service workers") |
+| Building a new button/input/notice inline | Use `Button`, `Input`, `Notice` — extend with a prop if needed |
+| Copying a component to tweak it | Add a prop or variant to the original |
+| Inline `<svg>` icons | Add the shape to `components/atoms/Icon` |
+| Formatting dates/times in render (`Intl`, `toLocale…`) | `TimeText` — the server's locale and time zone differ from the viewer's and break hydration |
+| `use…` names for style helpers | `get…Styles()` — calling `use…` in async components breaks rules-of-hooks |
+| Sync `setState` in `useEffect` | Derive from props, or set state after an `await` |
 
 ## Local dev
 
 | Mistake | Correct approach |
 |---------|------------------|
-| `DATABASE_URL` port 3306 with Docker | Docker maps **3307** on host |
+| Direct (non-pooled) Neon URL in serverless | Use the `-pooler` connection string |
 | `&&` in PowerShell one-liners | Use `;` between commands |
-| `npm run db:migrate` before container ready | Wait for MySQL `ready for connections` |
+| Old MySQL migrations in `drizzle/` | Migrations were regenerated for Postgres; never mix dialects |
 
 ## Documentation
 
@@ -62,7 +62,7 @@
 |---------|------------------|
 | Hand-editing README structure | `node scripts/write-readme.mjs` |
 | eLibrary `update_document` with placeholder | Read full JSON from `elibrary-update-payload.json` |
-| Stale `app/users/teachers` in docs | Reference `app/landing/page.tsx` instead |
+| Docs mention removed routes (`/landing`, `/users`) | The app routes are `/dashboard`, `/sign-in`, `/sign-up` |
 | Version bump without `patchToV6` pattern | Extend `scripts/build-elibrary-guide.mjs` |
 
 ## Git / commits

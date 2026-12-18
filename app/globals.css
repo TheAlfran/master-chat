@@ -1,38 +1,60 @@
 @import "tailwindcss";
 
 :root {
-  /* Layer 0 — canvas */
-  --surface: #f6fafa;
-  --on-surface: #181c1d;
+  /* Canvas */
+  --surface: #ffffff;
+  --on-surface: #18181b;
+  --on-surface-muted: #71717a;
+  /* Timestamps and other quiet text (zinc-400). */
+  --on-surface-faint: #a1a1aa;
 
   /* Surface hierarchy */
-  --surface-container-low: #f0f4f4;
+  --surface-container-low: #f8f9fa;
   --surface-container-lowest: #ffffff;
-  --surface-container-high: #e8ecec;
-  --surface-container-highest: #dee4e4;
-  --surface-bright: #f6fafa;
-  --surface-variant: #dce4e4;
+  --surface-container-high: #f2f4f7;
+  --surface-container-highest: #e4e4e7;
+  --surface-bright: #ffffff;
+  --surface-variant: #f2f4f7;
 
   /* Brand */
-  --primary: #0a5c66;
-  --primary-container: #0d8494;
+  --primary: #0f766e;
+  --primary-container: #0d9488;
   --on-primary: #ffffff;
   --secondary: #c76a1a;
   --secondary-container: #f4dcc8;
   --on-secondary: #ffffff;
-  --tertiary: #004f4f;
+  --tertiary: #115e59;
+  /* Leave group, unsend hover. */
+  --destructive: #e11d48;
 
   /* Utility */
-  --outline-variant: #bfc8cd;
-  --on-surface-muted: #5c6568;
+  --outline-variant: #e4e4e7;
+  /* 1px column and header dividers (zinc-200/80). */
+  --hairline: rgb(228 228 231 / 0.8);
 
-  --shadow-bloom: 0 12px 32px rgb(24 28 29 / 4%);
+  --shadow-bloom: 0 12px 32px rgb(24 24 27 / 6%);
+
+  /* User theme (ThemePicker writes these on <html>; values here are the default theme). */
+  --theme-sidebar: #f8f9fa;
+  --theme-sidebar-fg: #18181b;
+  --theme-sidebar-lift: 75%;
+  --theme-chat: #ffffff;
+  --theme-chat-fg: #18181b;
+  --theme-chat-lift: 75%;
+  --theme-details: #f8f9fa;
+  --theme-details-fg: #18181b;
+  --theme-details-lift: 75%;
+  --bubble-own: #18181b;
+  --bubble-own-fg: #ffffff;
+  --bubble-other: #f2f4f7;
+  --bubble-other-fg: #18181b;
 }
 
 @theme inline {
   --color-surface: var(--surface);
   --color-on-surface: var(--on-surface);
   --color-on-surface-muted: var(--on-surface-muted);
+  --color-on-surface-faint: var(--on-surface-faint);
   --color-surface-container-low: var(--surface-container-low);
   --color-surface-container-lowest: var(--surface-container-lowest);
   --color-surface-container-high: var(--surface-container-high);
@@ -46,24 +68,22 @@
   --color-secondary-container: var(--secondary-container);
   --color-on-secondary: var(--on-secondary);
   --color-tertiary: var(--tertiary);
+  --color-destructive: var(--destructive);
   --color-outline-variant: var(--outline-variant);
-  --font-display: var(--font-manrope);
-  --font-body: var(--font-inter);
+  --color-hairline: var(--hairline);
+  --font-display: var(--font-display-face), system-ui, sans-serif;
+  --font-body: var(--font-body-face), system-ui, sans-serif;
   --shadow-bloom: var(--shadow-bloom);
 }
 
 body {
   background: var(--surface);
   color: var(--on-surface);
-  font-family: var(--font-inter), system-ui, sans-serif;
+  font-family: var(--font-body-face), system-ui, sans-serif;
 }
 
 html {
   color-scheme: light;
-}
-
-.font-display {
-  font-family: var(--font-manrope), system-ui, sans-serif;
 }
 
 .btn-primary-gradient {
@@ -79,74 +99,64 @@ html {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--outline-variant) 15%, transparent);
 }
 
-.input-glow:focus {
+.input-glow:focus,
+.input-glow-within:focus-within {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
-.futuristic-dots {
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--primary) 28%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 32px 32px;
-  mask-image: radial-gradient(ellipse 90% 80% at 50% 40%, black 15%, transparent 80%);
-  opacity: 0.45;
+/*
+ * Themed parts: each re-maps the shared surface/text tokens from its own background, so every
+ * component inside (rows, inputs, muted text, hovers) follows the part's colors.
+ */
+[data-part] {
+  --on-surface: var(--part-fg);
+  --on-surface-muted: color-mix(in srgb, var(--part-fg) 62%, var(--part-bg));
+  --on-surface-faint: color-mix(in srgb, var(--part-fg) 42%, var(--part-bg));
+  --hairline: color-mix(in srgb, var(--part-fg) 11%, var(--part-bg));
+  --surface-container-high: color-mix(in srgb, var(--part-fg) 8%, var(--part-bg));
+  --surface-container-highest: color-mix(in srgb, var(--part-fg) 13%, var(--part-bg));
+  --outline-variant: color-mix(in srgb, var(--part-fg) 25%, var(--part-bg));
+  background-color: var(--part-bg);
+  color: var(--part-fg);
+}
+[data-part="sidebar"] {
+  --part-bg: var(--theme-sidebar);
+  --part-fg: var(--theme-sidebar-fg);
+  --surface-container-low: var(--part-bg);
+  --surface-container-lowest: color-mix(in srgb, #fff var(--theme-sidebar-lift), var(--part-bg));
+}
+[data-part="chat"] {
+  --part-bg: var(--theme-chat);
+  --part-fg: var(--theme-chat-fg);
+  --surface-container-lowest: var(--part-bg);
+  --surface-container-low: color-mix(in srgb, var(--part-fg) 3%, var(--part-bg));
+}
+[data-part="details"] {
+  --part-bg: var(--theme-details);
+  --part-fg: var(--theme-details-fg);
+  --surface-container-low: var(--part-bg);
+  --surface-container-lowest: color-mix(in srgb, #fff var(--theme-details-lift), var(--part-bg));
 }
 
-.futuristic-glow {
-  background:
-    radial-gradient(ellipse 50% 40% at 15% 20%, color-mix(in srgb, var(--primary-container) 18%, transparent), transparent 70%),
-    radial-gradient(ellipse 45% 35% at 85% 75%, color-mix(in srgb, var(--secondary) 12%, transparent), transparent 70%),
-    radial-gradient(ellipse 60% 50% at 50% 100%, color-mix(in srgb, var(--tertiary) 8%, transparent), transparent 65%);
+.bubble-own {
+  background: var(--bubble-own);
+  color: var(--bubble-own-fg);
+}
+.bubble-other {
+  background: var(--bubble-other);
+  color: var(--bubble-other-fg);
 }
 
-.futuristic-pulse {
-  animation: futuristic-pulse 3s ease-in-out infinite;
+/* "Someone is typing" dots: three .typing-dot spans with staggered delays. */
+@keyframes typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-3px); opacity: 1; }
 }
-
-@keyframes futuristic-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 0.9;
-  }
+.typing-dot {
+  animation: typing-bounce 1.2s infinite ease-in-out;
 }
-
-.futuristic-frame {
-  position: relative;
+.typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.typing-dot:nth-child(3) { animation-delay: 0.3s; }
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot { animation: none; opacity: 0.7; }
 }
-
-.futuristic-frame::before,
-.futuristic-frame::after {
-  content: "";
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  pointer-events: none;
-}
-
-.futuristic-frame::before {
-  top: 12px;
-  left: 12px;
-  border-top: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
-  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
-}
-
-.futuristic-frame::after {
-  right: 12px;
-  bottom: 12px;
-  border-right: 2px solid color-mix(in srgb, var(--primary-container) 45%, transparent);
-  border-bottom: 2px solid color-mix(in srgb, var(--primary-container) 45%, transparent);
-}
-
-.futuristic-card-grid {
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--primary) 6%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--primary) 6%, transparent) 1px, transparent 1px);
-  background-size: 20px 20px;
-  mask-image: linear-gradient(to bottom, black 60%, transparent);
-}
-

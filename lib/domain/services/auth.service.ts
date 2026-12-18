@@ -1,5 +1,4 @@
 import type {
-  ActionLogEntry,
   ActionSession,
   AuthResult,
   AuthSession,

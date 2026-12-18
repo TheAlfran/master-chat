@@ -1,19 +1,61 @@
 {
   "version": "7",
-  "dialect": "mysql",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "5",
-      "when": 1783353697335,
-      "tag": "0000_chubby_callisto",
+      "version": "7",
+      "when": 1797418870956,
+      "tag": "0000_lame_hardball",
       "breakpoints": true
     },
     {
       "idx": 1,
-      "version": "5",
-      "when": 1783358364187,
-      "tag": "0001_optimal_cerise",
+      "version": "7",
+      "when": 1797419482540,
+      "tag": "0001_married_scarlet_spider",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797420014089,
+      "tag": "0002_mean_emma_frost",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797421798759,
+      "tag": "0003_ordinary_hammerhead",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797422208715,
+      "tag": "0004_jazzy_mister_fear",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797577445341,
+      "tag": "0005_pale_big_bertha",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797579000540,
+      "tag": "0006_opposite_moon_knight",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797582214019,
+      "tag": "0007_common_skullbuster",
       "breakpoints": true
     }
   ]
