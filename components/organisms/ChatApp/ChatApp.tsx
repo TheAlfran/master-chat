@@ -119,7 +119,7 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
             <EmptyState
               icon="chat"
               title="Pick a conversation"
-              description="Choose a group from your chats, or create a new one with the + button."
+              description="Choose a group from your chats, or start a new one with the compose button."
             />
           </div>
         )}

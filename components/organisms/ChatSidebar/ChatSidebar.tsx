@@ -84,8 +84,8 @@ export function ChatSidebar({
       <header className="flex shrink-0 items-center justify-between gap-2 px-5 pb-1 pt-6 lg:h-16 lg:border-b lg:border-hairline lg:px-4 lg:py-0">
         <h1 className="font-display text-3xl font-bold tracking-tight text-on-surface lg:text-lg lg:font-semibold">Chats</h1>
         <div className="flex items-center gap-1 max-lg:hidden">
-          <Button size="square-sm" aria-label="New group" title="New group" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={16} />
+          <Button size="icon-sm" aria-label="New group" title="New group" onClick={() => setCreating(true)}>
+            <Icon name="compose" size={16} />
           </Button>
         </div>
         <div className="lg:hidden">
@@ -135,7 +135,7 @@ export function ChatSidebar({
                   : "No groups yet. Create one or join below."}
             </p>
           ) : (
-            <ul className="divide-y divide-hairline">
+            <ul className="max-lg:divide-y max-lg:divide-hairline lg:space-y-1">
               {listed.map((group) => (
                 <MemberRow
                   key={group.id}
@@ -154,7 +154,7 @@ export function ChatSidebar({
             <div className="px-2.5">
               <SectionTitle>Discover</SectionTitle>
             </div>
-            <ul className="divide-y divide-hairline">
+            <ul className="max-lg:divide-y max-lg:divide-hairline lg:space-y-1">
               {discover.map((group) => (
                 <li key={group.id}>
                   <GroupListItem group={group} active={group.id === activeGroupId} onSelect={onSelect} />
@@ -173,7 +173,7 @@ export function ChatSidebar({
         onClick={() => setCreating(true)}
         className="absolute bottom-5 right-5 lg:hidden"
       >
-        <Icon name="plus" size={24} />
+        <Icon name="compose" size={22} />
       </Button>
 
       {creating ? <CreateGroupDialog onCreate={onCreate} onClose={() => setCreating(false)} /> : null}

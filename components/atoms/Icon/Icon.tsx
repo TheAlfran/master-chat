@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 
 export type IconName =
-  | "plus"
+  | "compose"
   | "send"
   | "logout"
   | "bell"
@@ -24,7 +24,12 @@ export type IconName =
   | "check";
 
 const paths: Record<IconName, React.ReactNode> = {
-  plus: <path d="M12 5v14M5 12h14" />,
+  compose: (
+    <>
+      <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+      <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.4-9.4Z" />
+    </>
+  ),
   send: <path d="M5 12h12m-5-6 6 6-6 6" />,
   logout: (
     <>
