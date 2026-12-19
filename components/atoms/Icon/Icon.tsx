@@ -20,7 +20,6 @@ export type IconName =
   | "archive"
   | "more"
   | "palette"
-  | "menu"
   | "arrow-up"
   | "check";
 
@@ -90,7 +89,6 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="m20 20-3.5-3.5" />
     </>
   ),
-  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   "arrow-up": <path d="M12 19V5M6 11l6-6 6 6" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   palette: (

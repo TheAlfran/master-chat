@@ -16,20 +16,18 @@ type UseMessageComposerOptions = {
 
 export function useMessageComposer({ onSend, initialValue = "", onCancel, onTyping }: UseMessageComposerOptions) {
   const [value, setValue] = useState(initialValue);
-  const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  /** Clears at once (the thread shows the message as "Sending"); puts the text back if it fails. */
   async function submit() {
     const body = value.trim();
-    if (!body || sending) return;
+    if (!body) return;
 
-    setSending(true);
+    setValue("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
     const sent = await onSend(body);
-    setSending(false);
-    if (sent) {
-      setValue("");
-      if (textareaRef.current) textareaRef.current.style.height = "auto";
-    }
+    // Keep anything typed meanwhile rather than overwrite it.
+    if (!sent) setValue((current) => (current === "" ? body : current));
     textareaRef.current?.focus();
   }
 
@@ -60,8 +58,7 @@ export function useMessageComposer({ onSend, initialValue = "", onCancel, onTypi
   return {
     textareaRef,
     value,
-    sending,
-    canSend: trimmed.length > 0 && !sending && trimmed !== initialValue.trim(),
+    canSend: trimmed.length > 0 && trimmed !== initialValue.trim(),
     onSubmit,
     onKeyDown,
     onChange,

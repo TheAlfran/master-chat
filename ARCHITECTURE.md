@@ -284,7 +284,7 @@ flowchart LR
 
 - DB access via `@/database` and `@/database/schema`.
 - Auth use cases call `auth.api.*` from `@/auth` (Better Auth).
-- Folder = the table the query starts from (`chat_group/`, `chat_group_member/`, `chat_message/`, `push_subscription/`, `users/`).
+- Folder = the table the query starts from (`chat_group/`, `chat_group_member/`, `chat_message/`, `push_subscription/`, `user_presence/`, `users/`).
 - Rarely-changing reads may use `"use cache"`, `cacheLife`, `cacheTag`. Chat reads are live (Neon Realtime, or polling) and are not cached.
 - Writes call `updateTag("<table>")` after mutations.
 
@@ -375,37 +375,42 @@ components/molecules/MessageComposer/
 
 | Layer | Component | Use it for |
 |-------|-----------|------------|
-| Atom | `Button` (`variant`: primary · secondary · ghost · ghost-danger (rose on hover: unsend) · danger-soft (always rose: Leave group) · danger (solid rose confirm) · success · link; `size`: xs · sm · md · icon · icon-sm · square (36px `rounded-xl`) · square-sm (32px `rounded-lg`) · square-xs (24px `rounded-md`) · send (32px `rounded-xl`); `block`). Pick a variant/size instead of overriding colours or radius with `className` (conflicting utilities don't reliably win) | Every clickable action. `link` + `xs` for small text actions ("Edited"). `getButtonStyles()` styles links as buttons |
-| Atom | `Input` / `getInputStyles()` | Every text field |
+| Atom | `Button` (`variant`: primary · secondary · ghost · ghost-danger (rose on hover: unsend) · danger-soft (always rose: Leave group) · danger (solid rose confirm) · success · link; `size`: xs · sm · md · icon · icon-sm · square (36px `rounded-xl`) · square-sm (32px `rounded-lg`) · square-xs (24px `rounded-md`) · send (32px `rounded-xl`) · fab (56px round, shadow: floating action); `block`). Pick a variant/size instead of overriding colours or radius with `className` (conflicting utilities don't reliably win) | Every clickable action. `link` + `xs` for small text actions ("Edited"). `getButtonStyles()` styles links as buttons |
+| Atom | `Input` / `getInputStyles()` (`variant`: default · pill) | Every text field; `pill` is the rounded grey field of the chat-list search |
 | Atom | `Label` | Field labels |
-| Atom | `Avatar` (`name`, `size`: xs 28 · sm 32 · md 40 · lg 56, `shape`: circle for people · squircle for groups) | Initials in Plus Jakarta Sans, stable colour per name |
+| Atom | `Avatar` (`name`, `size`: 2xs 16 · xs 28 · sm 32 · md 40 · lg 56 · xl 96, `shape`: circle for people · squircle for groups) | Initials in Plus Jakarta Sans, stable colour per name |
 | Atom | `Icon` (`name`) | All icons. Add new shapes to its `paths` map; no inline SVGs elsewhere |
 | Atom | `Logo` (`withText`) | Brand mark |
-| Atom | `TimeText` (`iso`, `format`: clock · relative) | Every displayed time. Renders in the viewer's locale/time zone after hydration; never call `lib/utils/format-time` in render |
+| Atom | `TimeText` (`iso`, `format`: clock · relative · message · month) | Every displayed time. Renders in the viewer's locale/time zone after hydration; never call `lib/utils/format-time` in render |
 | Molecule | `LabelInput` | Label + input pair in forms |
 | Molecule | `Notice` (`tone`: error · info) | Inline errors and hints |
+| Molecule | `AccountActions` | Theme (opens `ThemePicker`), `NotificationToggle`, sign out: sidebar footer from lg, your own profile's "Settings" below lg |
+| Molecule | `ActiveContacts` (`contacts`, `onOpenProfile`) | Horizontally scrolling people you share a group with (most recently active first): green dot when online (seen in the last minute), else a "5m" / "2h" / "3d" / "1w" pill (`presenceLabel`); tap opens the profile. Hidden when empty |
+| Molecule | `SearchInput` (`value`, `onChange`, `placeholder`, `label`, `maxLength`, `variant`: default · pill) | Search field with a leading magnifier (chat list, search in conversation) |
 | Molecule | `EmptyState` (`icon`, `title`, `description`, `action`) | Empty lists and placeholder screens |
-| Molecule | `GroupListItem` (`reserveActions`) | Group card: squircle avatar, name + muted bell, time top-right, last message, or "Kai reacted ❤️ to “…”" when someone reacted to your message after it (`showsReaction`). Active card is white with a hairline border |
+| Molecule | `GroupListItem` (`reserveActions`) | Group row: squircle avatar, name + muted bell, time top-right, last message, or "Kai reacted ❤️ to “…”" when someone reacted to your message after it (`showsReaction`). Active card is white with a hairline border; unread chats (`unreadCount`, hidden on the open chat) get a bold name and preview, a teal time and a count badge (grey when muted, "99+" cap); flat full-width row (the list draws hairline dividers), hovered rows and (from lg) the open chat get a rounded tint |
 | Molecule | `GroupActionsMenu` (`group`, `onAction`) | ••• trigger at the card's top-right (`right-2 top-2`), menu at `right-2 top-9 w-48`; place it next to `GroupListItem reserveActions` in a `relative group/row` wrapper. From lg the time cross-fades into ••• on hover/focus/open; below lg ••• is always shown and the time moves left |
 | Molecule | `GroupSettingsDialog` (`groupName`, `kind`, `onConfirm`, `onCancel`) | Confirm modal for a `GroupActionsMenu` choice; for mute it also asks how long |
 | Atom | `ThemeScript` | Inline script in the root layout that applies the saved theme before first paint (runnable only in server HTML, so React doesn't warn) and re-applies it after dev remounts |
 | Molecule | `ThemePicker` (`onClose`) | Theme modal: ready-made themes plus a native color picker per part; previews live and saves per browser |
-| Molecule | `Modal` (`title`, `icon`, `onClose`, `footer`) | Base modal on the native `<dialog>`; render to open, unmount to close. Use it for every modal |
+| Molecule | `Modal` (`title`, `icon`, `onClose`, `footer`, `bare`, `fullScreenMobile`) | Base modal on the native `<dialog>`; render to open, unmount to close. `bare` drops the title bar and padding (title kept for screen readers); `fullScreenMobile` fills the screen below sm. Use it for every modal |
 | Molecule | `DropdownMenu` (`label`, `className` for position) + `DropdownItem` (`icon`, `label`, `danger`, `onClick`) (`components/molecules/Dropdown/Dropdown.tsx`) | Popup menu panel and its rows; used by `GroupActionsMenu` and `MessageActionsMenu` |
 | Molecule | `MessageActionsMenu` (`onEdit`, `onUnsend`, `align`) | ••• beside your own message with Edit and Unsend (rose); opens upward |
 | Hook | `useDropdown` (`components/molecules/Dropdown/dropdown.hooks.ts`) | Open/close state for popup menus: closes on pick, Escape, or focus leaving. Used by the reaction picker and `GroupActionsMenu` |
-| Molecule | `MessageBubble` (`onEdit`, `onUnsend`, `onShowHistory`, `editing`, `myReaction`, `onReact`) | One chat message: unsent placeholder, "Edited" link, reactions, actions on hover/focus (always shown on touch) |
+| Molecule | `MessageBubble` (`onEdit`, `onUnsend`, `onShowHistory`, `editing`, `myReaction`, `onReact`, `seenBy`, `status`: sending · sent · delivered, `lastInRun`, `onOpenProfile`) | One chat message: unsent placeholder, "Edited" link, reactions, "Seen" avatars, status line, actions on hover/focus (always shown on touch). Time: tooltip on hover with a mouse; tap shows it above the message on touch screens |
 | Molecule | `ReactionPicker` (`mine`, `onPick`, `align`), `ReactionPills` (`reactions`, `mine`, `onToggle`) in `MessageReactions/` | Smiley button with the six reactions; counted pills under a message (yours highlighted, click to toggle) |
-| Molecule | `MessageComposer` (`mode`: send · edit, `initialValue`, `onCancel`, `onTyping`) | Auto-growing message box (Enter sends, Esc cancels an edit). Remount with a new `key` to reset |
+| Molecule | `MessageComposer` (`mode`: send · edit, `initialValue`, `onCancel`, `onTyping`) | Auto-growing message box (Enter sends, Esc cancels an edit). Clears on send and restores the text if `onSend` resolves false. Remount with a new `key` to reset |
 | Molecule | `TypingIndicator` (`users`) | "Maya is typing" with animated dots; keeps its height when empty |
+| Molecule | `SeenBy` (`users`, `max` = 5) | Read receipt: tiny overlapping avatars, the rest collapsed into "+N"; full list in the label/tooltip |
 | Molecule | `MessageHistoryDialog` (`versions`, `error`, `onClose`) | `Modal` with every version of an edited message |
 | Molecule | `CreateGroupDialog` (`onCreate`, `onClose`) | "New group" modal (opened by + in the sidebar header) |
 | Molecule | `NotificationToggle` | Bell button for push notifications |
-| Organism | `AuthShell`, `SignInForm`, `SignUpForm` | Auth screens |
-| Organism | `ChatApp` | Three-column shell: sidebar 320px (static from lg, left drawer below) · chat `flex-1` · details 320px (static from xl, right drawer below). Headers align at `h-16` with hairline borders |
-| Organism | `ChatSidebar` (`onClose`) | "Chats" header with +, "Your groups" with an inline "Archived (N)" toggle, Discover, user footer (theme, notifications, sign out) |
-| Organism | `ChatThread` (`onOpenSidebar`) | Header (hamburger below lg, squircle avatar, "N members · Muted", details toggle), clustered message stream, composer |
-| Organism | `ChatInfoPanel` (`group`, `currentUserId`, `onJumpTo`, `onLeave`, `onClose`) | "Group details": centered squircle avatar, search in conversation (a result scrolls to its message and rings it), members, and a footer "Leave group" with inline Cancel / Leave confirmation |
+| Organism | `AuthShell`, `SignInForm`, `SignUpForm` | Auth screens: split layout, dark brand panel (glow, grid, chat preview, tagline) from lg, form column on the right; logo-on-top single column below lg |
+| Organism | `ChatApp` | Three-column shell: sidebar 320px (static from lg; below that a full-screen chat list that takes turns with the thread, like Messenger) · chat `flex-1` · details 320px (static from xl, right drawer below; full screen below sm). Headers align at `h-16` with hairline borders |
+| Organism | `ChatSidebar` (`contacts`, `onOpenProfile`) | "Chats" header with + (phones: large title, your avatar top right (opens your profile, where `AccountActions` live on phones), a floating round + bottom right, and no footer), the `ActiveContacts` strip, a "Search chats" box filtering every section by name, "Your groups" with an inline "Archived (N)" toggle, Discover, user footer (your name opens your profile; theme, notifications, sign out) |
+| Organism | `ChatThread` (`onOpenSidebar`) | Header (back arrow to the chat list below lg, squircle avatar, "N members · Muted", details toggle), clustered message stream, composer |
+| Organism | `ChatInfoPanel` (`group`, `currentUserId`, `onJumpTo`, `onLeave`, `onClose`, `onOpenProfile`) | "Group details" (back arrow on phones, × from sm): centered squircle avatar, search in conversation (a result scrolls to its message and rings it), members (each opens their profile), and a footer "Leave group" with inline Cancel / Leave confirmation |
+| Organism | `ProfileDialog` (`userId`, `onClose`, `onOpenGroup`) | Profile in a bare `Modal` (full screen with a back arrow on phones): gradient cover, xl avatar, "You" pill and email on your own profile only, stat cards (groups, member since), groups in common as cards that open the chat, and on your own profile below lg a "Settings" card with `AccountActions`. Opened from the sidebar footer, member rows and message author name/avatar via `useChatApp().openProfile` |
 
 ### Reusable components rule
 
@@ -440,6 +445,7 @@ components/molecules/MessageComposer/
 |-------|---------|
 | `chat_group` | Group name and creator |
 | `chat_group_member` | Membership (`group_id` + `user_id` primary key), plus per-member `archived_at` and `muted_until` (year 9999 = until unmuted) |
+| `user_presence` | `user_id` primary key + `last_seen_at`, refreshed by `listContactsAction` every 15 s while the app is visible; under a minute old counts as online |
 | `chat_message` | Messages, indexed by `(group_id, created_at)` and `(group_id, updated_at)`. `edited_at`, `deleted_at` (unsent: body emptied), `updated_at` (polling cursor), `reactions` (jsonb `{ userId: reaction }`, one per person) |
 | `chat_message_edit` | Previous versions of edited messages (`body`, `written_at`); deleted when the message is unsent |
 | `chat_typing` | One row per (group, user) refreshed while typing; rows older than 6 s count as stopped |

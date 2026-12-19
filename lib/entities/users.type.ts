@@ -58,3 +58,16 @@ export type DeleteUserInput = {
   id: string;
 };
 
+
+/** A person's profile page, as one viewer sees it. */
+export type UserProfile = {
+  id: string;
+  name: string;
+  /** ISO date the account was created. */
+  joinedAt: string;
+  /** Your own profile only: other people's emails stay private. */
+  email: string | null;
+  isSelf: boolean;
+  /** Groups both of you are in; on your own profile, all your groups. */
+  sharedGroups: { id: string; name: string }[];
+};

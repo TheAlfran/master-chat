@@ -31,6 +31,11 @@ export async function listGroups(userId: string): Promise<ChatGroupSummary[]> {
         from chat_message cm join "user" u on u.id = cm.last_reacted_by
         where cm.group_id = chat_group.id and cm.user_id = ${userId} and cm.last_reacted_by <> ${userId} and cm.deleted_at is null
         order by cm.last_reacted_at desc limit 1)`,
+      // Others' messages since you last read the chat (or since you joined, before your first read).
+      unreadCount: sql<number>`(select count(*)::int from chat_message cm
+        join chat_group_member m on m.group_id = cm.group_id and m.user_id = ${userId}
+        where cm.group_id = chat_group.id and cm.user_id <> ${userId} and cm.deleted_at is null
+          and cm.created_at > coalesce(m.last_read_at, m.joined_at))`,
       lastAt: sql<string | null>`(select to_char(cm.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from chat_message cm where cm.group_id = chat_group.id order by cm.created_at desc limit 1)`,
     })
     .from(chatGroup)
@@ -44,6 +49,7 @@ export async function listGroups(userId: string): Promise<ChatGroupSummary[]> {
       isMember: Boolean(row.isMember),
       archived: Boolean(row.archived),
       mutedUntil: row.mutedUntil,
+      unreadCount: Number(row.unreadCount),
       lastMessage:
         row.lastBody !== null && row.lastAt !== null
           ? {

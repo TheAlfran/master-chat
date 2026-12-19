@@ -1,5 +1,5 @@
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "ghost-danger" | "danger-soft" | "danger" | "success" | "link";
-export type ButtonSize = "xs" | "sm" | "md" | "icon" | "icon-sm" | "square" | "square-sm" | "square-xs" | "send";
+export type ButtonSize = "xs" | "sm" | "md" | "icon" | "icon-sm" | "square" | "square-sm" | "square-xs" | "send" | "fab";
 
 const base =
   "inline-flex items-center justify-center gap-2 font-medium transition duration-150 active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
@@ -29,6 +29,7 @@ const sizes: Record<ButtonSize, string> = {
   square: "size-9 rounded-xl",
   "square-sm": "size-8 rounded-lg",
   "square-xs": "size-6 rounded-md",
+  fab: "size-14 rounded-full shadow-lg shadow-primary/25",
   /** Composer send button. */
   send: "size-8 rounded-xl",
 };

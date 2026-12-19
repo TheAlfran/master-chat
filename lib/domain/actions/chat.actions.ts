@@ -25,6 +25,9 @@ import {
   sendMessage,
   unsendMessage,
   updateTyping,
+  markGroupRead,
+  getReads,
+  getContacts,
 } from "@/lib/domain/services/chat.service";
 import { notifyGroup, notifyMember } from "@/lib/domain/services/push.service";
 import { checkRateLimit } from "@/lib/domain/services/rate-limit.service";
@@ -32,6 +35,7 @@ import { logAction } from "@/lib/domain/usecases/auth/log_action.usecase";
 import { REACTIONS } from "@/lib/entities/chat.type";
 import type {
   ChatGroupSummary,
+  Contact,
   ChatMessageView,
   ChatResult,
   GroupMember,
@@ -43,6 +47,7 @@ import type {
   OlderMessagesPage,
   ReactionKey,
   TypingRow,
+  ReadRow,
 } from "@/lib/entities/chat.type";
 import { hasPermission, USER_PERMISSION } from "@/lib/entities/users.type";
 
@@ -82,6 +87,38 @@ export async function listGroupsAction(): Promise<ChatResult<ChatGroupSummary[]>
 
     await logAction({ userId: userSession.user.id, action, success: true, role: userSession.user.role });
     return { ok: true, data: groups };
+  } catch (error) {
+    const message = getErrorMessage(error);
+    await logAction({ userId: "unknown", action, success: false, error: message });
+    return { ok: false, error: message };
+  }
+}
+
+export async function listContactsAction(): Promise<ChatResult<Contact[]>> {
+  const action = "chat:list-contacts";
+
+  try {
+    const userSession = await auth();
+    if (!userSession || userSession.expired) {
+      await logAction({ userId: "anonymous", action, success: false, error: "Authentication required." });
+      return { ok: false, error: AUTH_REQUIRED, code: "UNAUTHENTICATED" };
+    }
+
+    if (!hasPermission(userSession.user.role, USER_PERMISSION.CHAT_READ)) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: "Not authorized.", role: userSession.user.role });
+      return { ok: false, error: NOT_AUTHORIZED };
+    }
+
+    const limit = await checkRateLimit("LIST_CONTACTS", userSession.user.id);
+    if (!limit.ok) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: "Rate limited.", role: userSession.user.role });
+      return limit;
+    }
+
+    const contacts = await getContacts(userSession.user.id);
+
+    await logAction({ userId: userSession.user.id, action, success: true, role: userSession.user.role });
+    return { ok: true, data: contacts };
   } catch (error) {
     const message = getErrorMessage(error);
     await logAction({ userId: "unknown", action, success: false, error: message });
@@ -413,7 +450,7 @@ export async function sendMessageAction(groupId: string, body: string): Promise<
 export async function liveQueryAction(
   groupId: string,
   kind: LiveKind,
-): Promise<ChatResult<LiveSeal<LiveMessageRow> | LiveSeal<TypingRow> | null>> {
+): Promise<ChatResult<LiveSeal<LiveMessageRow> | LiveSeal<TypingRow> | LiveSeal<ReadRow> | null>> {
   const action = `chat:live-${kind}`;
 
   try {
@@ -725,6 +762,66 @@ export async function typingAction(groupId: string, typing: boolean): Promise<Ch
     if (!limit.ok) return limit;
 
     const result = await updateTyping(groupId, userSession.user.id, typing);
+    if (!result.ok) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: result.error, role: userSession.user.role, metadata: { groupId } });
+    }
+    return result;
+  } catch (error) {
+    const message = getErrorMessage(error);
+    await logAction({ userId: "unknown", action, success: false, error: message, metadata: { groupId } });
+    return { ok: false, error: message };
+  }
+}
+
+/** The user has seen the open group up to `messageId` (read receipts). */
+export async function markReadAction(groupId: string, messageId: string): Promise<ChatResult> {
+  const action = "chat:mark-read";
+
+  try {
+    const userSession = await auth();
+    if (!userSession || userSession.expired) {
+      return { ok: false, error: AUTH_REQUIRED, code: "UNAUTHENTICATED" };
+    }
+
+    if (!hasPermission(userSession.user.role, USER_PERMISSION.CHAT_READ)) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: "Not authorized.", role: userSession.user.role, metadata: { groupId } });
+      return { ok: false, error: NOT_AUTHORIZED };
+    }
+
+    const limit = await checkRateLimit("READ_RECEIPTS", userSession.user.id);
+    if (!limit.ok) return limit;
+
+    const result = await markGroupRead(groupId, userSession.user.id, messageId);
+    if (!result.ok) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: result.error, role: userSession.user.role, metadata: { groupId } });
+    }
+    return result;
+  } catch (error) {
+    const message = getErrorMessage(error);
+    await logAction({ userId: "unknown", action, success: false, error: message, metadata: { groupId } });
+    return { ok: false, error: message };
+  }
+}
+
+/** How far the other members have read the group: polling fallback for live reads. */
+export async function listReadsAction(groupId: string): Promise<ChatResult<ReadRow[]>> {
+  const action = "chat:list-reads";
+
+  try {
+    const userSession = await auth();
+    if (!userSession || userSession.expired) {
+      return { ok: false, error: AUTH_REQUIRED, code: "UNAUTHENTICATED" };
+    }
+
+    if (!hasPermission(userSession.user.role, USER_PERMISSION.CHAT_READ)) {
+      await logAction({ userId: userSession.user.id, action, success: false, error: "Not authorized.", role: userSession.user.role, metadata: { groupId } });
+      return { ok: false, error: NOT_AUTHORIZED };
+    }
+
+    const limit = await checkRateLimit("READ_RECEIPTS", userSession.user.id);
+    if (!limit.ok) return limit;
+
+    const result = await getReads(groupId, userSession.user.id);
     if (!result.ok) {
       await logAction({ userId: userSession.user.id, action, success: false, error: result.error, role: userSession.user.role, metadata: { groupId } });
     }

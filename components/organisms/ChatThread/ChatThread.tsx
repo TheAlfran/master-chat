@@ -1,16 +1,25 @@
 "use client";
 
+import { useMemo } from "react";
 import { Avatar } from "@/components/atoms/Avatar/Avatar";
 import { Button } from "@/components/atoms/Button/Button";
 import { Icon } from "@/components/atoms/Icon/Icon";
 import { EmptyState } from "@/components/molecules/EmptyState/EmptyState";
-import { MessageBubble } from "@/components/molecules/MessageBubble/MessageBubble";
 import { MessageComposer } from "@/components/molecules/MessageComposer/MessageComposer";
 import { MessageHistoryDialog } from "@/components/molecules/MessageHistoryDialog/MessageHistoryDialog";
 import { Notice } from "@/components/molecules/Notice/Notice";
 import { TypingIndicator } from "@/components/molecules/TypingIndicator/TypingIndicator";
-import type { ChatGroupSummary, ChatMessageView, MessageVersion, ReactionKey, TypingUser } from "@/lib/entities/chat.type";
-import { toThreadRows, useStickToBottom } from "./chatThread.hooks";
+import { MessageBubble, type MessageStatus } from "@/components/molecules/MessageBubble/MessageBubble";
+import type {
+  ChatGroupSummary,
+  ChatMessageView,
+  MessageVersion,
+  PendingMessage,
+  ReactionKey,
+  ReadRow,
+  TypingUser,
+} from "@/lib/entities/chat.type";
+import { deliveryStatus, seenByMessage, toThreadRows, useStickToBottom } from "./chatThread.hooks";
 
 type ChatThreadProps = {
   group: ChatGroupSummary;
@@ -28,6 +37,12 @@ type ChatThreadProps = {
   onTyping?: (value: string) => void;
   /** Other members typing right now. */
   typingUsers?: TypingUser[];
+  /** How far the other members have read: "Seen" avatars under messages. */
+  reads?: readonly ReadRow[];
+  /** Messages this tab is still sending, shown after the thread as "Sending…". */
+  pending?: PendingMessage[];
+  /** Opens a message author's profile. */
+  onOpenProfile?: (userId: string) => void;
   /** The own message being edited in the composer, if any. */
   editingMessage?: ChatMessageView | null;
   onStartEdit?: (messageId: string) => void;
@@ -58,6 +73,9 @@ export function ChatThread({
   onSend,
   onTyping,
   typingUsers = [],
+  reads,
+  pending,
+  onOpenProfile,
   editingMessage = null,
   onStartEdit,
   onCancelEdit,
@@ -71,16 +89,40 @@ export function ChatThread({
   loadingOlder = false,
   onLoadOlder,
 }: ChatThreadProps) {
-  const { containerRef, onScroll } = useStickToBottom(messages, hasOlder ? onLoadOlder : undefined);
+  // Drafts render as your own messages after the real ones; memoized so polls and receipts don't rebuild the thread.
+  const thread = useMemo(() => {
+    if (!messages) return undefined;
+    const drafts: ChatMessageView[] = (pending ?? []).map((draft) => ({
+      ...draft,
+      groupId: group.id,
+      editedAt: null,
+      deletedAt: null,
+      updatedAt: draft.createdAt,
+      reactions: {},
+      author: { id: currentUserId, name: "" },
+    }));
+    return [...messages, ...drafts];
+  }, [messages, pending, group.id, currentUserId]);
+  const pendingIds = useMemo(() => new Set(pending?.map((draft) => draft.id)), [pending]);
+  const rows = useMemo(() => (thread ? toThreadRows(thread) : []), [thread]);
+  const { containerRef, onScroll } = useStickToBottom(thread, hasOlder ? onLoadOlder : undefined);
   // A message unsent (here or elsewhere) while being edited can't be saved any more.
   const editing = editingMessage && !editingMessage.deletedAt ? editingMessage : null;
+  const seenBy = useMemo(() => (messages ? seenByMessage(messages, reads) : null), [messages, reads]);
+  const newest = thread?.at(-1);
+  /** "Sending…" on drafts; Sent / Delivered only under your newest message, until someone sees it. */
+  function statusOf(message: ChatMessageView): MessageStatus | undefined {
+    if (pendingIds.has(message.id)) return "sending";
+    if (message !== newest || message.author.id !== currentUserId || message.deletedAt || seenBy?.has(message.id)) return undefined;
+    return deliveryStatus(message, reads);
+  }
   const memberLabel = `${group.memberCount} ${group.memberCount === 1 ? "member" : "members"}`;
 
   return (
     <section data-part="chat" className="flex h-full min-w-0 flex-col">
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-hairline px-3 sm:px-4">
-        <Button variant="ghost" size="square" className="lg:hidden" aria-label="Open chats" onClick={onOpenSidebar}>
-          <Icon name="menu" size={18} />
+        <Button variant="ghost" size="square" className="lg:hidden" aria-label="Back to chats" onClick={onOpenSidebar}>
+          <Icon name="back" size={18} />
         </Button>
         <Avatar name={group.name} shape="squircle" />
         <div className="min-w-0 flex-1">
@@ -118,30 +160,37 @@ export function ChatThread({
       ) : (
         <>
           <div ref={containerRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
-            {messages === undefined ? (
+            {thread === undefined ? (
               <p className="py-10 text-center text-sm text-on-surface-muted">Loading messages…</p>
-            ) : messages.length === 0 ? (
+            ) : thread.length === 0 ? (
               <EmptyState icon="chat" title="No messages yet" description="Say hello to start the conversation." />
             ) : (
               <div className="w-full px-3 py-5 sm:px-4">
                 <p className="pb-5 text-center text-xs text-on-surface-faint" aria-live="polite">
                   {loadingOlder ? "Loading older messages…" : hasOlder ? "\u00a0" : `This is the start of ${group.name}.`}
                 </p>
-                {toThreadRows(messages).map(({ message, showAuthor, showTime }) => (
+                {rows.map(({ message, showAuthor, lastInRun }) => {
+                  const status = statusOf(message);
+                  const sending = status === "sending";
+                  return (
                   <MessageBubble
                     key={message.id}
                     message={message}
                     own={message.author.id === currentUserId}
                     showAuthor={showAuthor}
-                    showTime={showTime}
+                    lastInRun={lastInRun}
                     editing={editing?.id === message.id}
-                    onEdit={onStartEdit ? () => onStartEdit(message.id) : undefined}
-                    onUnsend={onUnsend ? () => onUnsend(message.id) : undefined}
+                    onEdit={onStartEdit && !sending ? () => onStartEdit(message.id) : undefined}
+                    onUnsend={onUnsend && !sending ? () => onUnsend(message.id) : undefined}
                     onShowHistory={onShowHistory ? () => onShowHistory(message.id) : undefined}
                     myReaction={message.reactions[currentUserId]}
-                    onReact={onReact ? (reaction) => onReact(message.id, reaction) : undefined}
+                    onReact={onReact && !sending ? (reaction) => onReact(message.id, reaction) : undefined}
+                    seenBy={seenBy?.get(message.id)}
+                    status={status}
+                    onOpenProfile={onOpenProfile ? () => onOpenProfile(message.author.id) : undefined}
                   />
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

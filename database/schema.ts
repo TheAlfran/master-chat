@@ -111,6 +111,10 @@ export const chatGroupMember = pgTable(
     archivedAt: timestamp("archived_at", { precision: 3, withTimezone: true }),
     /** No push notifications for this member until then; year 9999 = until they unmute. */
     mutedUntil: timestamp("muted_until", { precision: 3, withTimezone: true }),
+    /** `created_at` of the newest message this member has seen here: read receipts ("Seen"). */
+    lastReadAt: timestamp("last_read_at", { precision: 3, withTimezone: true }),
+    /** `created_at` of the newest message that reached this member's app (chat list or open chat): "Delivered". */
+    lastDeliveredAt: timestamp("last_delivered_at", { precision: 3, withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.groupId, table.userId] }),
@@ -182,6 +186,14 @@ export const chatTyping = pgTable(
   },
   (table) => [primaryKey({ columns: [table.groupId, table.userId] })],
 );
+
+/** When each user last had the app open (refreshed with the chat list, every 15 s while visible). */
+export const userPresence = pgTable("user_presence", {
+  userId: varchar("user_id", { length: 36 })
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  lastSeenAt: timestamp("last_seen_at", { precision: 3, withTimezone: true }).defaultNow().notNull(),
+});
 
 export const pushSubscription = pgTable(
   "push_subscription",

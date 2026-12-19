@@ -12,6 +12,10 @@ export const CHAT_LIMITS = {
   SEARCH_MIN: 2,
   SEARCH_MAX: 100,
   SEARCH_RESULTS: 30,
+  /** People shown in the chat list's "active" strip. */
+  CONTACTS_MAX: 50,
+  /** Seen this recently (s) counts as online: the app checks in every 15 s while open. */
+  ONLINE_WITHIN_S: 60,
 } as const;
 
 /** The reactions anyone can add to a message, in picker order. */
@@ -61,6 +65,8 @@ export type ChatGroupSummary = {
   archived: boolean;
   /** Muted by you until then (ISO), or null. Year 9999 means until you unmute. */
   mutedUntil: string | null;
+  /** Messages from others you haven't seen yet; 0 when you aren't a member. */
+  unreadCount: number;
   lastMessage: {
     body: string;
     authorName: string;
@@ -133,8 +139,16 @@ export type TypingRow = {
   updated_at: Date | string;
 };
 
+/** A member's receipts: `created_at` of the newest message that reached their app, and of the newest they have seen. */
+export type ReadRow = {
+  user_id: string;
+  user_name: string;
+  last_read_at: Date | string | null;
+  last_delivered_at: Date | string | null;
+};
+
 /** Which live query a seal is for. */
-export type LiveKind = "messages" | "typing";
+export type LiveKind = "messages" | "typing" | "reads";
 
 export type ChatResult<T = void> =
   | { ok: true; data: T }
@@ -192,3 +206,36 @@ export type LiveSeal<Row> = {
   sealedQuery: SealedLiveQuery<Row>;
   now: number;
 };
+
+/** A member who has seen a message (read receipts under the thread). */
+export type SeenUser = {
+  id: string;
+  name: string;
+};
+
+/** A message this tab is still sending ("Sending" bubble); `createdAt` is the browser's clock. */
+export type PendingMessage = {
+  id: string;
+  body: string;
+  createdAt: string;
+};
+
+/** Someone who shares a group with you, for the "active" strip. */
+export type Contact = {
+  id: string;
+  name: string;
+  /** Seconds since they last had the app open (Postgres clock); null if never. */
+  secondsAgo: number | null;
+};
+
+/** Online, or "5m" / "2h" / "3d" since last seen; null when never seen. */
+export function presenceLabel(secondsAgo: number | null): string | null {
+  if (secondsAgo === null) return null;
+  if (secondsAgo < CHAT_LIMITS.ONLINE_WITHIN_S) return "online";
+  const minutes = Math.floor(secondsAgo / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`;
+}

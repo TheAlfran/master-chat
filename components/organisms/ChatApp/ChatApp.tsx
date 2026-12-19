@@ -1,12 +1,11 @@
 "use client";
 
-import { Button } from "@/components/atoms/Button/Button";
-import { Icon } from "@/components/atoms/Icon/Icon";
 import { EmptyState } from "@/components/molecules/EmptyState/EmptyState";
 import { ChatInfoPanel } from "@/components/organisms/ChatInfoPanel/ChatInfoPanel";
 import { ChatSidebar } from "@/components/organisms/ChatSidebar/ChatSidebar";
 import { ChatThread } from "@/components/organisms/ChatThread/ChatThread";
-import type { ChatGroupSummary, LiveMessageRow, TypingRow } from "@/lib/entities/chat.type";
+import { ProfileDialog } from "@/components/organisms/ProfileDialog/ProfileDialog";
+import type { ChatGroupSummary, LiveMessageRow, ReadRow, TypingRow } from "@/lib/entities/chat.type";
 import { useChatApp, useTypingUsers } from "./chatApp.hooks";
 import { LiveQuery, RealtimeRoot } from "./LiveQuery";
 
@@ -34,14 +33,15 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-surface">
-      {/* Sidebar: a column from lg (1024px); below that a left slide-over over a dimmed backdrop. */}
+      {/* Sidebar: a column from lg (1024px); below that a full-screen chat list that takes turns with the thread (like Messenger). */}
       <div
         className={`${chat.sidebarOpen ? "fixed inset-0 z-40 flex" : "hidden"} lg:static lg:z-auto lg:flex lg:w-80 lg:shrink-0`}
       >
-        <div className="flex h-full w-80 max-w-[85vw] shrink-0 flex-col border-r border-hairline lg:w-full lg:max-w-none">
+        <div className="flex h-full w-full flex-col lg:border-r lg:border-hairline">
         <ChatSidebar
-          onClose={chat.closeSidebar}
+          contacts={chat.contacts}
           onArchive={chat.archiveGroup}
+          onOpenProfile={chat.openProfile}
           onMute={chat.muteGroup}
           user={user}
           groups={chat.groups}
@@ -51,13 +51,6 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
           onCreate={chat.createGroup}
         />
         </div>
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Close chats"
-          onClick={chat.closeSidebar}
-          className="flex-1 bg-zinc-950/25 backdrop-blur-[1px] lg:hidden"
-        />
       </div>
 
       {chat.activeGroup && live ? (
@@ -79,6 +72,15 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
               onRows={chat.applyTypingRows}
             />
           ) : null}
+          {live.reads ? (
+            <LiveQuery<ReadRow>
+              key={live.reads.queryFingerprint}
+              groupId={chat.activeGroup.id}
+              kind="reads"
+              query={live.reads}
+              onRows={chat.applyReadRows}
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -96,6 +98,9 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
             onSend={chat.sendMessage}
             onTyping={chat.notifyTyping}
             typingUsers={live ? typingUsers : []}
+            reads={chat.activeReadRows}
+            pending={chat.activePending}
+            onOpenProfile={chat.openProfile}
             editingMessage={chat.editingMessage}
             onStartEdit={chat.startEdit}
             onCancelEdit={chat.cancelEdit}
@@ -111,11 +116,6 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
           />
         ) : (
           <div data-part="chat" className="flex h-full flex-col">
-            <header className="flex h-16 shrink-0 items-center border-b border-hairline px-3 sm:px-4 lg:hidden">
-              <Button variant="ghost" size="square" aria-label="Open chats" onClick={chat.openSidebar}>
-                <Icon name="menu" size={18} />
-              </Button>
-            </header>
             <EmptyState
               icon="chat"
               title="Pick a conversation"
@@ -140,7 +140,7 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
         <aside
           aria-label="Conversation details"
           data-part="details"
-          className="flex h-full w-80 max-w-full shrink-0 flex-col border-l border-hairline"
+          className="flex h-full w-full shrink-0 flex-col sm:w-80 sm:border-l sm:border-hairline"
         >
           <ChatInfoPanel
             key={chat.activeGroup.id}
@@ -149,9 +149,19 @@ function ChatAppView({ user, initialGroups, initialGroupId, initialError = null,
             onJumpTo={chat.jumpToMessage}
             onLeave={chat.leaveGroup}
             onClose={chat.closeInfo}
+            onOpenProfile={chat.openProfile}
           />
         </aside>
         </div>
+      ) : null}
+
+      {chat.profileId ? (
+        <ProfileDialog
+          key={chat.profileId}
+          userId={chat.profileId}
+          onClose={chat.closeProfile}
+          onOpenGroup={chat.openGroupFromProfile}
+        />
       ) : null}
     </div>
   );

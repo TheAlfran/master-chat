@@ -10,8 +10,11 @@ import {
   joinGroupAction,
   muteGroupAction,
   leaveGroupAction,
+  listContactsAction,
   listGroupsAction,
   listMessagesAction,
+  listReadsAction,
+  markReadAction,
   listOlderMessagesAction,
   messageHistoryAction,
   sendMessageAction,
@@ -21,11 +24,14 @@ import {
 import {
   CHAT_LIMITS,
   type ChatGroupSummary,
+  type Contact,
   type ChatMessageView,
   type LiveMessageRow,
   type MessageVersion,
   type MuteOption,
+  type PendingMessage,
   type ReactionKey,
+  type ReadRow,
   type TypingRow,
   type TypingUser,
   liveRowToMessage,
@@ -47,6 +53,8 @@ type UseChatAppOptions = {
 type GroupLive = {
   messages: SealedLiveQuery<LiveMessageRow>;
   typing: SealedLiveQuery<TypingRow> | null;
+  /** Read receipts; optional like typing. */
+  reads: SealedLiveQuery<ReadRow> | null;
   /** Neon's clock minus this browser's, for judging typing rows. */
   skewMs: number;
 };
@@ -107,18 +115,24 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     [router],
   );
   const [groups, setGroups] = useState(initialGroups);
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(initialGroupId);
-  // Sidebar drawer below lg (static from lg). Opens on load when no chat is picked yet.
+  // Below lg the chat list fills the screen while open; from lg it is always shown. Open on load when no chat is picked yet.
   const [sidebarOpen, setSidebarOpen] = useState(initialGroupId === null);
   const [messages, setMessages] = useState<Record<string, ChatMessageView[]>>({});
+  // Messages on their way to the server, shown as "Sending" until the send resolves.
+  const [pending, setPending] = useState<Record<string, PendingMessage[]>>({});
   const [threadError, setThreadError] = useState<string | null>(null);
   const [sidebarError, setSidebarError] = useState<string | null>(initialError);
   // Live queries per group, and groups whose live updates failed (those poll instead).
   const [liveQueries, setLiveQueries] = useState<Record<string, GroupLive>>({});
   const [pollGroups, setPollGroups] = useState<Record<string, true>>({});
   const [typingRows, setTypingRows] = useState<Record<string, readonly TypingRow[]>>({});
+  const [readRows, setReadRows] = useState<Record<string, readonly ReadRow[]>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryState | null>(null);
+  // Whose profile dialog is open, if any.
+  const [profileId, setProfileId] = useState<string | null>(null);
   // Details column: null = default (shown on wide screens only), else the user's choice.
   const [infoOpen, setInfoOpen] = useState<boolean | null>(null);
   // Infinite scroll per group: an older page is loading, or the first message is loaded.
@@ -127,6 +141,8 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
   const cursorRef = useRef<Record<string, string>>({});
   // Last typing ping, so pings go out at most every TYPING_PING_MS.
   const typingPingRef = useRef<{ groupId: string; at: number } | null>(null);
+  // Newest message id marked read per group, so each one is sent once.
+  const markedReadRef = useRef<Record<string, string>>({});
   // Group whose older page is in flight: scroll events can outrun the re-render.
   const loadingOlderRef = useRef<string | null>(null);
 
@@ -218,6 +234,10 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     setTypingRows((prev) => ({ ...prev, [groupId]: rows }));
   }, []);
 
+  const applyReadRows = useCallback((groupId: string, rows: readonly ReadRow[]) => {
+    setReadRows((prev) => ({ ...prev, [groupId]: rows }));
+  }, []);
+
   /** Live updates stopped for good (an error state is final): poll this group instead. */
   const fallBackToPolling = useCallback((groupId: string) => {
     setPollGroups((prev) => (prev[groupId] ? prev : { ...prev, [groupId]: true }));
@@ -232,8 +252,9 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     Promise.all([
       fetchLiveSeal<LiveMessageRow>(groupId, "messages"),
       fetchLiveSeal<TypingRow>(groupId, "typing").catch(() => null),
+      fetchLiveSeal<ReadRow>(groupId, "reads").catch(() => null),
     ])
-      .then(([messagesSeal, typingSeal]) => {
+      .then(([messagesSeal, typingSeal, readsSeal]) => {
         if (cancelled) return;
         if (!messagesSeal) {
           fallBackToPolling(groupId);
@@ -241,7 +262,9 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
         }
         setLiveQueries((prev) => ({
           ...prev,
-          [groupId]: { messages: messagesSeal.query, typing: typingSeal?.query ?? null, skewMs: messagesSeal.skewMs },
+          [groupId]: { messages: messagesSeal.query, typing: typingSeal?.query ?? null,
+            reads: readsSeal?.query ?? null,
+            skewMs: messagesSeal.skewMs },
         }));
       })
       .catch(() => {
@@ -261,7 +284,10 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
 
     async function poll() {
       if (document.hidden) return;
-      const result = await listMessagesAction(groupId, cursorRef.current[groupId]);
+      const [result, reads] = await Promise.all([
+        listMessagesAction(groupId, cursorRef.current[groupId]),
+        listReadsAction(groupId),
+      ]);
       leaveIfSignedOut(result);
       if (cancelled) return;
       if (result.ok) {
@@ -269,6 +295,8 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
       } else {
         setThreadError(result.error);
       }
+      // Receipts are extra: a failed read (rate limit) just keeps the last ones.
+      if (reads.ok) applyReadRows(groupId, reads.data);
     }
 
     void poll();
@@ -277,12 +305,44 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [usePolling, activeGroupId, canRead, mergeMessages, leaveIfSignedOut]);
+  }, [usePolling, activeGroupId, canRead, mergeMessages, applyReadRows, leaveIfSignedOut]);
 
-  // Keep member counts, previews and new groups fresh.
+  // Read receipts: tell the server how far this user has seen the open group, while the tab is visible.
+  // shortcut: counts as seen when the chat is open, even if scrolled up; check scroll position if that matters.
+  const newestId = activeMessages?.[activeMessages.length - 1]?.id;
   useEffect(() => {
+    if (!activeGroupId || !canRead || !newestId) return;
+    const groupId = activeGroupId;
+    function mark() {
+      if (document.hidden || !newestId || markedReadRef.current[groupId] === newestId) return;
+      markedReadRef.current[groupId] = newestId;
+      // Clear the badge now rather than at the next chat-list refresh.
+      setGroups((prev) =>
+        prev.some((group) => group.id === groupId && group.unreadCount)
+          ? prev.map((group) => (group.id === groupId ? { ...group, unreadCount: 0 } : group))
+          : prev,
+      );
+      void markReadAction(groupId, newestId).then((result) => {
+        if (!result.ok && markedReadRef.current[groupId] === newestId) delete markedReadRef.current[groupId];
+      });
+    }
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [activeGroupId, canRead, newestId]);
+
+  // Keep member counts, previews and new groups fresh; checking in also marks you online.
+  useEffect(() => {
+    function refreshContacts() {
+      void listContactsAction().then((result) => {
+        if (result.ok) setContacts(result.data);
+      });
+    }
+    refreshContacts();
     const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshGroups();
+      if (document.hidden) return;
+      void refreshGroups();
+      refreshContacts();
     }, GROUP_POLL_MS);
     return () => window.clearInterval(timer);
   }, [refreshGroups]);
@@ -367,6 +427,8 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     setMessages((prev) => withoutKey(prev, groupId));
     setOlderState((prev) => withoutKey(prev, groupId));
     setTypingRows((prev) => withoutKey(prev, groupId));
+    setReadRows((prev) => withoutKey(prev, groupId));
+    delete markedReadRef.current[groupId];
     // The sealed queries join through membership; fresh ones are needed after re-joining.
     setLiveQueries((prev) => withoutKey(prev, groupId));
     selectGroup(null);
@@ -409,15 +471,19 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
 
   async function sendMessage(body: string): Promise<boolean> {
     if (!activeGroupId) return false;
+    const groupId = activeGroupId;
     // The server clears the typing row when the message is saved.
     typingPingRef.current = null;
-    const result = await sendMessageAction(activeGroupId, body);
+    const draft: PendingMessage = { id: `pending-${crypto.randomUUID()}`, body, createdAt: new Date().toISOString() };
+    setPending((prev) => ({ ...prev, [groupId]: [...(prev[groupId] ?? []), draft] }));
+    const result = await sendMessageAction(groupId, body);
+    setPending((prev) => ({ ...prev, [groupId]: (prev[groupId] ?? []).filter((message) => message.id !== draft.id) }));
     if (!result.ok) {
       setThreadError(result.error);
       return false;
     }
     setThreadError(null);
-    mergeMessages(activeGroupId, [result.data]);
+    mergeMessages(groupId, [result.data]);
     return true;
   }
 
@@ -526,6 +592,7 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
 
   return {
     groups,
+    contacts,
     activeGroup,
     activeMessages,
     activeLive,
@@ -536,8 +603,11 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     loadingOlder: Boolean(activeGroupId && olderState[activeGroupId] === "loading"),
     loadOlderMessages,
     activeTypingRows: activeGroupId ? typingRows[activeGroupId] : undefined,
+    activeReadRows: activeGroupId ? readRows[activeGroupId] : undefined,
+    activePending: activeGroupId ? pending[activeGroupId] : undefined,
     applyLiveRows,
     applyTypingRows,
+    applyReadRows,
     fallBackToPolling,
     threadError,
     sidebarError,
@@ -560,8 +630,15 @@ export function useChatApp({ initialGroups, initialGroupId, initialError, realti
     infoVisible: infoOpen ?? false,
     infoClass: infoOpen === null ? "hidden xl:flex" : infoOpen ? "flex" : "hidden",
     sidebarOpen,
+    profileId,
+    openProfile: setProfileId,
+    closeProfile: () => setProfileId(null),
+    /** From a profile's group list: open that chat and close the profile. */
+    openGroupFromProfile: (groupId: string) => {
+      setProfileId(null);
+      selectGroup(groupId);
+    },
     openSidebar: () => setSidebarOpen(true),
-    closeSidebar: () => setSidebarOpen(false),
     toggleInfo,
     closeInfo,
     jumpToMessage,

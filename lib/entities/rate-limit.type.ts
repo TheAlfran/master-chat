@@ -23,11 +23,14 @@ export const RATE_LIMITS = {
   SEARCH_MESSAGES: { max: 30, windowMs: 60_000 },
   REACT: { max: 30, windowMs: 60_000, strike: true },
   TYPING: { max: 40, windowMs: 60_000 },
+  /** Marking a chat read, and reading receipts while polling (every 3 s). */
+  READ_RECEIPTS: { max: 60, windowMs: 60_000 },
   CREATE_GROUP: { max: 10, windowMs: 60 * 60_000, strike: true },
   MEMBERSHIP: { max: 20, windowMs: 60_000, strike: true },
   /** Archive / mute changes. */
   GROUP_SETTINGS: { max: 30, windowMs: 60_000, strike: true },
   LIST_GROUPS: { max: 30, windowMs: 60_000 },
+  LIST_CONTACTS: { max: 30, windowMs: 60_000 },
   LIST_MESSAGES: { max: 60, windowMs: 60_000 },
   /** Older pages on scroll up. */
   OLDER_MESSAGES: { max: 30, windowMs: 60_000 },

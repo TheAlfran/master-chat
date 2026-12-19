@@ -2,6 +2,7 @@ import { DUPLICATE_MESSAGE_WINDOW_SECONDS } from "@/lib/entities/rate-limit.type
 import {
   CHAT_LIMITS,
   type ChatGroupSummary,
+  type Contact,
   type ChatMessageView,
   type ChatResult,
   type GroupMember,
@@ -10,6 +11,7 @@ import {
   type LiveSeal,
   type MessageVersion,
   type ReactionKey,
+  type ReadRow,
   type TypingRow,
   isMuteOption,
   isReactionKey,
@@ -37,9 +39,22 @@ import { unsendMessage as unsendMessageUseCase } from "../usecases/chat_message/
 import { listVersions } from "../usecases/chat_message_edit/list_versions.usecase";
 import { liveTypingQuery } from "../usecases/chat_typing/live_typing.usecase";
 import { clearTyping, setTyping } from "../usecases/chat_typing/set_typing.usecase";
+import { listReads } from "../usecases/chat_read/list_reads.usecase";
+import { liveReadsQuery } from "../usecases/chat_read/live_reads.usecase";
+import { markDelivered, markRead } from "../usecases/chat_read/mark_read.usecase";
 import { isRealtimeConfigured, sealLiveQuery } from "../usecases/chat_message/seal_live_query.usecase";
+import { listContacts } from "../usecases/user_presence/list_contacts.usecase";
+import { touchPresence } from "../usecases/user_presence/touch_presence.usecase";
 
+/** People you share a group with and how recently each was around; asking means you are online. */
+export async function getContacts(userId: string): Promise<Contact[]> {
+  const [, contacts] = await Promise.all([touchPresence(userId), listContacts(userId)]);
+  return contacts;
+}
+
+/** The chat list; fetching it means every group's latest message reached this user ("Delivered"). */
 export async function getGroups(userId: string): Promise<ChatGroupSummary[]> {
+  await markDelivered(userId);
   return listGroups(userId);
 }
 
@@ -274,12 +289,12 @@ export async function updateTyping(groupId: string, userId: string, typing: bool
   return { ok: true, data: undefined };
 }
 
-/** Seal a group's live messages or typing query for a member; null when Realtime isn't configured. */
+/** Seal a group's live messages, typing or reads query for a member; null when Realtime isn't configured. */
 export async function sealLive(
   groupId: string,
   userId: string,
   kind: LiveKind,
-): Promise<ChatResult<LiveSeal<LiveMessageRow> | LiveSeal<TypingRow> | null>> {
+): Promise<ChatResult<LiveSeal<LiveMessageRow> | LiveSeal<TypingRow> | LiveSeal<ReadRow> | null>> {
   if (!isRealtimeConfigured()) return { ok: true, data: null };
   if (!(await isMember(groupId, userId))) {
     return { ok: false, error: "Join this group to read its messages." };
@@ -289,6 +304,23 @@ export async function sealLive(
     data:
       kind === "typing"
         ? await sealLiveQuery(liveTypingQuery(groupId, userId))
+        : kind === "reads"
+          ? await sealLiveQuery(liveReadsQuery(groupId, userId))
         : await sealLiveQuery(liveMessagesQuery(groupId, userId)),
   };
+}
+
+/** The member has seen the group up to this message (read receipts). */
+export async function markGroupRead(groupId: string, userId: string, messageId: unknown): Promise<ChatResult> {
+  if (typeof messageId !== "string" || messageId.length === 0 || messageId.length > 36) {
+    return { ok: false, error: "Invalid request." };
+  }
+  await markRead(groupId, userId, messageId);
+  return { ok: true, data: undefined };
+}
+
+/** How far the other members have read: polling fallback for the live reads query. */
+export async function getReads(groupId: string, userId: string): Promise<ChatResult<ReadRow[]>> {
+  if (!(await isMember(groupId, userId))) return { ok: false, error: "Join this group to read its messages." };
+  return { ok: true, data: await listReads(groupId, userId) };
 }

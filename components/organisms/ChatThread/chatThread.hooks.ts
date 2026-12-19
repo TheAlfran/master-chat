@@ -1,14 +1,14 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import type { ChatMessageView } from "@/lib/entities/chat.type";
+import type { ChatMessageView, ReadRow, SeenUser } from "@/lib/entities/chat.type";
 
 const RUN_GAP_MS = 5 * 60 * 1000;
 
 export type ThreadRow = {
   message: ChatMessageView;
   showAuthor: boolean;
-  showTime: boolean;
+  lastInRun: boolean;
 };
 
 /** Groups consecutive messages from one author (within 5 min) into a visual run. */
@@ -21,8 +21,38 @@ export function toThreadRows(messages: ChatMessageView[]): ThreadRow[] {
       a!.author.id === b!.author.id &&
       Math.abs(new Date(a!.createdAt).getTime() - new Date(b!.createdAt).getTime()) < RUN_GAP_MS;
 
-    return { message, showAuthor: !sameRun(prev, message), showTime: !sameRun(message, next) };
+    return { message, showAuthor: !sameRun(prev, message), lastInRun: !sameRun(message, next) };
   });
+}
+
+/**
+ * Read receipts per message id: each reader sits under the newest loaded message they have
+ * seen (like Messenger), not under every one. None when that message is their own: replying
+ * already says they saw it.
+ */
+export function seenByMessage(messages: ChatMessageView[], reads: readonly ReadRow[] | undefined): Map<string, SeenUser[]> {
+  const seen = new Map<string, SeenUser[]>();
+  for (const read of reads ?? []) {
+    if (!read.last_read_at) continue;
+    const readAt = new Date(read.last_read_at).getTime();
+    // Messages are oldest first: walk back to the newest one at or before the receipt.
+    let index = messages.length - 1;
+    while (index >= 0 && new Date(messages[index].createdAt).getTime() > readAt) index--;
+    const message = messages[index];
+    if (!message || message.author.id === read.user_id) continue;
+    seen.set(message.id, [...(seen.get(message.id) ?? []), { id: read.user_id, name: read.user_name }]);
+  }
+  for (const users of seen.values()) users.sort((a, b) => a.name.localeCompare(b.name));
+  return seen;
+}
+
+/** Status under your newest message until someone sees it: delivered once it reached anyone's app. */
+export function deliveryStatus(message: ChatMessageView, reads: readonly ReadRow[] | undefined): "sent" | "delivered" {
+  const at = new Date(message.createdAt).getTime();
+  const delivered = (reads ?? []).some(
+    (read) => read.last_delivered_at && new Date(read.last_delivered_at).getTime() >= at,
+  );
+  return delivered ? "delivered" : "sent";
 }
 
 /** How close to the top (px) the reader gets before the next older page loads. */

@@ -4,18 +4,18 @@ import { useState } from "react";
 import { Avatar } from "@/components/atoms/Avatar/Avatar";
 import { Button } from "@/components/atoms/Button/Button";
 import { Icon } from "@/components/atoms/Icon/Icon";
+import { ActiveContacts } from "@/components/molecules/ActiveContacts/ActiveContacts";
+import { AccountActions } from "@/components/molecules/AccountActions/AccountActions";
 import { CreateGroupDialog } from "@/components/molecules/CreateGroupDialog/CreateGroupDialog";
 import { GroupActionsMenu, type GroupActionKind } from "@/components/molecules/GroupActionsMenu/GroupActionsMenu";
 import { GroupListItem } from "@/components/molecules/GroupListItem/GroupListItem";
 import { GroupSettingsDialog } from "@/components/molecules/GroupSettingsDialog/GroupSettingsDialog";
 import { Notice } from "@/components/molecules/Notice/Notice";
-import { NotificationToggle } from "@/components/molecules/NotificationToggle/NotificationToggle";
-import { ThemePicker } from "@/components/molecules/ThemePicker/ThemePicker";
-import { signOutAction } from "@/lib/domain/actions/auth.actions";
-import type { ChatGroupSummary, MuteOption } from "@/lib/entities/chat.type";
+import { SearchInput } from "@/components/molecules/SearchInput/SearchInput";
+import { CHAT_LIMITS, type ChatGroupSummary, type Contact, type MuteOption } from "@/lib/entities/chat.type";
 
 type ChatSidebarProps = {
-  user: { name: string; email: string };
+  user: { id: string; name: string; email: string };
   groups: ChatGroupSummary[];
   activeGroupId: string | null;
   error: string | null;
@@ -23,8 +23,10 @@ type ChatSidebarProps = {
   onCreate: (name: string) => Promise<boolean>;
   onArchive: (groupId: string, archived: boolean) => void;
   onMute: (groupId: string, option: MuteOption | "unmute") => void;
-  /** Closes the sidebar when it is a drawer (below lg); the × button is hidden from lg. */
-  onClose?: () => void;
+  /** People you share a group with, for the strip at the top. */
+  contacts: Contact[];
+  /** Opens a profile (yours from the footer, others from the strip). */
+  onOpenProfile: (userId: string) => void;
 };
 
 /** A joined group's card with its ••• menu in the top-right corner. */
@@ -60,37 +62,50 @@ export function ChatSidebar({
   onCreate,
   onArchive,
   onMute,
-  onClose,
+  contacts,
+  onOpenProfile,
 }: ChatSidebarProps) {
   const [creating, setCreating] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState("");
   const [confirming, setConfirming] = useState<{ group: ChatGroupSummary; kind: GroupActionKind } | null>(null);
   const openConfirm = (group: ChatGroupSummary, kind: GroupActionKind) => setConfirming({ group, kind });
-  const joined = groups.filter((group) => group.isMember && !group.archived);
-  const archived = groups.filter((group) => group.isMember && group.archived);
-  const discover = groups.filter((group) => !group.isMember);
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? groups.filter((group) => group.name.toLowerCase().includes(needle)) : groups;
+  const joined = shown.filter((group) => group.isMember && !group.archived);
+  const archived = shown.filter((group) => group.isMember && group.archived);
+  const discover = shown.filter((group) => !group.isMember);
   // Back to the main list once nothing is archived any more.
   const viewingArchived = showArchived && archived.length > 0;
   const listed = viewingArchived ? archived : joined;
 
   return (
-    <aside data-part="sidebar" className="flex h-full flex-col">
-      <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
-        <h1 className="font-display text-lg font-semibold tracking-tight text-on-surface">Chats</h1>
-        <div className="flex items-center gap-1">
+    <aside data-part="sidebar" className="relative flex h-full flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-2 px-5 pb-1 pt-6 lg:h-16 lg:border-b lg:border-hairline lg:px-4 lg:py-0">
+        <h1 className="font-display text-3xl font-bold tracking-tight text-on-surface lg:text-lg lg:font-semibold">Chats</h1>
+        <div className="flex items-center gap-1 max-lg:hidden">
           <Button size="square-sm" aria-label="New group" title="New group" onClick={() => setCreating(true)}>
             <Icon name="plus" size={16} />
           </Button>
-          {onClose ? (
-            <Button variant="ghost" size="square-sm" aria-label="Close chats" className="lg:hidden" onClick={onClose}>
-              <Icon name="close" size={16} />
-            </Button>
-          ) : null}
+        </div>
+        <div className="lg:hidden">
+          <button
+            type="button"
+            onClick={() => onOpenProfile(user.id)}
+            aria-label="Your profile"
+            title="Your profile"
+            className="rounded-full ring-2 ring-transparent transition hover:ring-primary/30 focus-visible:outline-none focus-visible:ring-primary/50"
+          >
+            <Avatar name={user.name} size="sm" />
+          </button>
         </div>
       </header>
 
-      <div className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-4 max-lg:pb-24">
+        <ActiveContacts contacts={contacts} onOpenProfile={onOpenProfile} />
+        <div className="px-1">
+          <SearchInput variant="pill" value={query} onChange={setQuery} placeholder="Search chats" maxLength={CHAT_LIMITS.GROUP_NAME_MAX} />
+        </div>
         {error ? <Notice>{error}</Notice> : null}
 
         <section className="space-y-2">
@@ -113,10 +128,14 @@ export function ChatSidebar({
           </div>
           {listed.length === 0 ? (
             <p className="px-2.5 text-sm text-on-surface-muted">
-              {archived.length > 0 ? "All your chats are archived." : "No groups yet. Create one or join below."}
+              {needle
+                ? `No chats match “${query.trim()}”.`
+                : archived.length > 0
+                  ? "All your chats are archived."
+                  : "No groups yet. Create one or join below."}
             </p>
           ) : (
-            <ul className="space-y-1">
+            <ul className="divide-y divide-hairline">
               {listed.map((group) => (
                 <MemberRow
                   key={group.id}
@@ -135,7 +154,7 @@ export function ChatSidebar({
             <div className="px-2.5">
               <SectionTitle>Discover</SectionTitle>
             </div>
-            <ul className="space-y-1">
+            <ul className="divide-y divide-hairline">
               {discover.map((group) => (
                 <li key={group.id}>
                   <GroupListItem group={group} active={group.id === activeGroupId} onSelect={onSelect} />
@@ -146,9 +165,18 @@ export function ChatSidebar({
         ) : null}
       </div>
 
-      {creating ? <CreateGroupDialog onCreate={onCreate} onClose={() => setCreating(false)} /> : null}
+      {/* Phones: floating + (the footer is hidden there, so it sits at the bottom of the list). */}
+      <Button
+        size="fab"
+        aria-label="New group"
+        title="New group"
+        onClick={() => setCreating(true)}
+        className="absolute bottom-5 right-5 lg:hidden"
+      >
+        <Icon name="plus" size={24} />
+      </Button>
 
-      {themeOpen ? <ThemePicker onClose={() => setThemeOpen(false)} /> : null}
+      {creating ? <CreateGroupDialog onCreate={onCreate} onClose={() => setCreating(false)} /> : null}
 
       {confirming ? (
         <GroupSettingsDialog
@@ -164,21 +192,20 @@ export function ChatSidebar({
         />
       ) : null}
 
-      <footer className="flex shrink-0 items-center gap-2.5 border-t border-hairline px-3 py-3">
-        <Avatar name={user.name} size="sm" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-on-surface">{user.name}</p>
-          <p className="truncate text-xs text-on-surface-muted">{user.email}</p>
-        </div>
-        <Button variant="ghost" size="square-sm" aria-label="Theme" title="Theme" onClick={() => setThemeOpen(true)}>
-          <Icon name="palette" size={18} />
-        </Button>
-        <NotificationToggle />
-        <form action={signOutAction}>
-          <Button type="submit" variant="ghost" size="square-sm" aria-label="Sign out" title="Sign out">
-            <Icon name="logout" size={18} />
-          </Button>
-        </form>
+      <footer className="hidden shrink-0 items-center gap-2.5 border-t border-hairline px-3 py-3 lg:flex">
+        <button
+          type="button"
+          onClick={() => onOpenProfile(user.id)}
+          title="Your profile"
+          className="text-left -m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1 transition hover:bg-surface-container-high"
+        >
+          <Avatar name={user.name} size="sm" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-on-surface">{user.name}</span>
+            <span className="block truncate text-xs text-on-surface-muted">{user.email}</span>
+          </span>
+        </button>
+        <AccountActions />
       </footer>
     </aside>
   );

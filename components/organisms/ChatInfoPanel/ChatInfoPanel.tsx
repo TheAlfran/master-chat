@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/atoms/Avatar/Avatar";
 import { Button } from "@/components/atoms/Button/Button";
 import { Icon } from "@/components/atoms/Icon/Icon";
-import { Input } from "@/components/atoms/Input/Input";
+import { SearchInput } from "@/components/molecules/SearchInput/SearchInput";
 import { TimeText } from "@/components/atoms/TimeText/TimeText";
 import { Notice } from "@/components/molecules/Notice/Notice";
 import { CHAT_LIMITS, type ChatGroupSummary } from "@/lib/entities/chat.type";
@@ -18,6 +18,8 @@ type ChatInfoPanelProps = {
   /** Called after the inline "Leave [group]?" confirmation. */
   onLeave: () => void;
   onClose: () => void;
+  /** Opens a member's profile. */
+  onOpenProfile: (userId: string) => void;
 };
 
 function SectionTitle({ children }: { children: string }) {
@@ -27,7 +29,7 @@ function SectionTitle({ children }: { children: string }) {
 }
 
 /** Group details column: the group, search in the conversation, members, leave (two-step). */
-export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose }: ChatInfoPanelProps) {
+export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose, onOpenProfile }: ChatInfoPanelProps) {
   const { members, error: membersError } = useGroupMembers(group.id, group.memberCount);
   const search = useMessageSearch(group.id);
   const memberLabel = `${group.memberCount} ${group.memberCount === 1 ? "member" : "members"}`;
@@ -35,11 +37,19 @@ export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5">
-        <h2 className="font-display text-[15px] font-semibold text-on-surface">Group details</h2>
-        <Button variant="ghost" size="square-sm" aria-label="Close details" onClick={onClose}>
-          <Icon name="close" size={16} />
-        </Button>
+      <header className="flex h-16 shrink-0 items-center gap-2 border-b border-hairline px-3 sm:px-5">
+        {/* Full screen on phones: a back arrow like Messenger; a × on the side panel from sm. */}
+        <span className="sm:hidden">
+          <Button variant="ghost" size="square" aria-label="Back to chat" onClick={onClose}>
+            <Icon name="back" size={18} />
+          </Button>
+        </span>
+        <h2 className="flex-1 font-display text-[15px] font-semibold text-on-surface">Group details</h2>
+        <span className="hidden sm:block">
+          <Button variant="ghost" size="square-sm" aria-label="Close details" onClick={onClose}>
+            <Icon name="close" size={16} />
+          </Button>
+        </span>
       </header>
 
       <div className="flex-1 space-y-7 overflow-y-auto px-5 py-6">
@@ -51,22 +61,13 @@ export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose
 
       <section>
         <SectionTitle>Search in conversation</SectionTitle>
-        <div className="relative">
-          <Icon
-            name="search"
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-muted"
-          />
-          <Input
-            type="search"
-            value={search.query}
-            maxLength={CHAT_LIMITS.SEARCH_MAX}
-            placeholder="Search messages"
-            aria-label="Search messages in this conversation"
-            onChange={(event) => search.setQuery(event.target.value)}
-            className="pl-9"
-          />
-        </div>
+        <SearchInput
+          value={search.query}
+          onChange={search.setQuery}
+          maxLength={CHAT_LIMITS.SEARCH_MAX}
+          placeholder="Search messages"
+          label="Search messages in this conversation"
+        />
 
         {search.active ? (
           <div className="mt-2" aria-live="polite">
@@ -113,7 +114,12 @@ export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose
         ) : (
           <ul className="space-y-1">
             {members.map((member) => (
-              <li key={member.id} className="flex items-center gap-3 rounded-xl py-2">
+              <li key={member.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenProfile(member.id)}
+                  className="-mx-2 flex w-[calc(100%+1rem)] text-left items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-surface-container-high"
+                >
                 <Avatar name={member.name} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-on-surface">
@@ -124,6 +130,7 @@ export function ChatInfoPanel({ group, currentUserId, onJumpTo, onLeave, onClose
                     Joined <TimeText iso={member.joinedAt} format="relative" />
                   </span>
                 </span>
+                </button>
               </li>
             ))}
           </ul>
